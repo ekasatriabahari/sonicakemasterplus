@@ -61,16 +61,19 @@ export default function PocketDeviceScreen({session,connection={}}){
   finally{setLoading('');}
  };
  const retry=async()=>{await refreshUsb();await startScan();};
- const DeviceRow=({device,kind})=><View style={s.deviceRow}>
+ const DeviceRow=({device,kind})=>{
+  const canConnect=kind==='USB'||device.isMidi!==false;
+  return <View style={s.deviceRow}>
   <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}><Text style={{fontSize:19,color:kind==='USB'?C.blue:C.purple}}>{kind==='USB'?'⌁':'ᛒ'}</Text></View>
   <View style={{flex:1,minWidth:0}}>
    <Text numberOfLines={1} style={s.deviceName}>{device.name||'MIDI device'}</Text>
-   <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':device.address}</Text>
+   <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':(canConnect?'BLE MIDI':'BLUETOOTH DEVICE')+' · '+device.address}</Text>
   </View>
-  <Pressable disabled={Boolean(loading)} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={s.pairButton}>
-   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={s.pairText}>HUBUNGKAN</Text>}
+  <Pressable disabled={Boolean(loading)||!canConnect} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={[s.pairButton,!canConnect&&{backgroundColor:'#293238'}]}>
+   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={[s.pairText,!canConnect&&{color:C.muted}]}>{canConnect?'HUBUNGKAN':'NON-MIDI'}</Text>}
   </Pressable>
  </View>;
+ };
 
  const scale=pulse.interpolate({inputRange:[0,1],outputRange:[0.78,1.28]});
  const opacity=pulse.interpolate({inputRange:[0,1],outputRange:[0.5,0]});
