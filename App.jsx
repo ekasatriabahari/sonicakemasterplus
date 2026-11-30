@@ -1,29 +1,35 @@
 import React, {useRef, useState} from 'react';
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
 
 const C={bg:'#090B0D',panel:'#121619',panel2:'#191F23',line:'#252D31',text:'#F3F5F4',muted:'#879398',green:'#B7F34A',greenDark:'#273719',orange:'#F3A65A',blue:'#78B9FF',purple:'#B99AFF'};
-const starter=[
-{id:'gate',name:'Noise Gate',type:'Dynamics',color:C.blue,icon:'⌁',enabled:true,values:[42,18],labels:['THRESHOLD','RELEASE'],units:['%','ms']},
-{id:'comp',name:'Compressor',type:'Dynamics',color:C.blue,icon:'◒',enabled:true,values:[56,48],labels:['SUSTAIN','LEVEL'],units:['%','%']},
-{id:'drive',name:'Green Drive',type:'Drive',color:C.orange,icon:'ϟ',enabled:true,values:[38,62,51],labels:['DRIVE','TONE','LEVEL'],units:['%','%','%']},
-{id:'amp',name:'Brit 800',type:'Amp',color:C.green,icon:'▥',enabled:true,values:[64,52,70],labels:['GAIN','BASS','TREBLE'],units:['%','%','%']},
-{id:'cab',name:'4x12 Vintage',type:'Cabinet',color:C.green,icon:'▦',enabled:true,values:[72,44],labels:['MIC DIST','LOW CUT'],units:['%','Hz']},
-{id:'delay',name:'Analog Delay',type:'Delay',color:C.purple,icon:'◷',enabled:true,values:[340,28,36],labels:['TIME','FEEDBACK','MIX'],units:['ms','%','%']},
-{id:'reverb',name:'Plate Reverb',type:'Reverb',color:C.purple,icon:'≋',enabled:true,values:[31,22],labels:['DECAY','MIX'],units:['%','%']}
+const moduleSpecs=[
+ {moduleId:0,module:'NR',defaultEffect:1,color:C.blue,icon:'⌁'},
+ {moduleId:1,module:'FX1',defaultEffect:101,color:C.blue,icon:'◒'},
+ {moduleId:2,module:'DRV',defaultEffect:201,color:C.orange,icon:'ϟ'},
+ {moduleId:3,module:'AMP',defaultEffect:308,color:C.green,icon:'▥'},
+ {moduleId:4,module:'IR',defaultEffect:410,color:C.green,icon:'▦'},
+ {moduleId:5,module:'EQ',defaultEffect:501,color:C.blue,icon:'≋'},
+ {moduleId:6,module:'FX2',defaultEffect:106,color:C.blue,icon:'∿'},
+ {moduleId:7,module:'DLY',defaultEffect:707,color:C.purple,icon:'◷'},
+ {moduleId:8,module:'RVB',defaultEffect:805,color:C.purple,icon:'≋'}
 ];
-const catalog=[
-['Noise Gate','Dynamics',C.blue,'⌁',['THRESHOLD','RELEASE'],['%','ms'],[40,20]],
-['Compressor','Dynamics',C.blue,'◒',['SUSTAIN','LEVEL'],['%','%'],[50,50]],
-['Green Drive','Drive',C.orange,'ϟ',['DRIVE','TONE','LEVEL'],['%','%','%'],[35,60,50]],
-['Metal Dist','Drive',C.orange,'ϟ',['GAIN','TONE','LEVEL'],['%','%','%'],[60,48,70]],
-['Brit 800','Amp',C.green,'▥',['GAIN','BASS','TREBLE'],['%','%','%'],[60,50,70]],
-['US Deluxe','Amp',C.green,'▥',['GAIN','BASS','TREBLE'],['%','%','%'],[45,55,65]],
-['4x12 Vintage','Cabinet',C.green,'▦',['MIC DIST','LOW CUT'],['%','Hz'],[70,80]],
-['Analog Delay','Delay',C.purple,'◷',['TIME','FEEDBACK','MIX'],['ms','%','%'],[320,30,35]],
-['Plate Reverb','Reverb',C.purple,'≋',['DECAY','MIX'],['%','%'],[30,25]],
-['Chorus','Modulation',C.blue,'∿',['RATE','DEPTH','MIX'],['Hz','%','%'],[35,50,30]]
-].map((x,i)=>({id:'fx'+i,name:x[0],type:x[1],color:x[2],icon:x[3],labels:x[4],units:x[5],values:x[6]}));
+function toModuleItem(moduleSpec,effect){
+ const params=(effect.alg||[]).filter(param=>param.widgetType===0);
+ return {
+  id:'module-'+moduleSpec.moduleId,moduleId:moduleSpec.moduleId,module:moduleSpec.module,
+  algorithmId:effect.id,name:effect.name,type:moduleSpec.module,color:moduleSpec.color,icon:moduleSpec.icon,
+  enabled:true,labels:params.map(param=>String(param.name).toUpperCase()),
+  units:params.map(param=>param.unit||'%'),values:params.map(param=>param.defaultValue??0),
+  parameterDefs:params
+ };
+}
+const starter=moduleSpecs.map(spec=>{
+ const choices=spec.moduleId===0?[{id:1,...getEffectDefinition(1)}]:getEffectChoices(spec.moduleId);
+ const effect=choices.find(item=>item.id===spec.defaultEffect)||choices[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
+ return toModuleItem(spec,effect);
+});
 const presetData=[['U01','Modern Rhythm','METAL · RHYTHM','Tight low end · High gain'],['U02','Lead Sustain','LEAD · AMBIENT','Smooth mids · Long sustain'],['U03','Clean Glass','CLEAN · CHORUS','Bright · Spacious'],['U04','Classic Crunch','ROCK · CRUNCH','Vintage British drive']];
 
 function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove}){
@@ -53,13 +59,12 @@ function Param({label,value,unit,color,onChange}){
 function Chip({children,active,onPress}){return <Pressable onPress={onPress} style={[s.chip,active&&s.chipActive]}><Text style={[s.chipText,active&&{color:C.green}]}>{children}</Text></Pressable>;}
 
 export default function App(){
- const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('drive'),[tab,setTab]=useState('Editor'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false),[category,setCategory]=useState('All');
+ const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[tab,setTab]=useState('Editor'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
  const move=(from,to)=>setEffects(old=>{const a=[...old],v=a.splice(from,1)[0];a.splice(to,0,v);setDirty(true);return a;});
- const categories=['All','Dynamics','Drive','Amp','Cabinet','Modulation','Delay','Reverb'];
- const addable=catalog.filter(e=>category==='All'||e.type===category);
- const add=e=>{if(effects.length>=10){Alert.alert('Effect chain full','Pocket Master supports up to 10 effect blocks in this editor.');return;}const item={...e,id:e.id+'-'+Date.now(),enabled:true,values:[...e.values]};setEffects(old=>[...old,item]);setSelectedId(item.id);setDirty(true);setAddOpen(false);};
+ const addable=selected?getEffectChoices(selected.moduleId).map(effect=>toModuleItem(moduleSpecs.find(spec=>spec.moduleId===selected.moduleId),effect)):[];
+ const add=effect=>{if(!selected||selected.moduleId===0)return;const item=toModuleItem(moduleSpecs.find(spec=>spec.moduleId===selected.moduleId),effect);setEffects(old=>old.map(module=>module.moduleId===selected.moduleId?{...module,...item,enabled:module.enabled}:module));setDirty(true);setAddOpen(false);};
  const tabs=[['Presets','▤'],['Editor','◈'],['Library','▣'],['Device','⌁']];
  const changePreset=d=>setPreset(v=>(v+d+presetData.length)%presetData.length);
  return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content" backgroundColor={C.bg}/><View style={s.app}>
@@ -72,21 +77,21 @@ export default function App(){
     <View style={s.presetMain}><View style={s.presetNumber}><Text style={s.presetNumberText}>{presetData[preset][0]}</Text></View><View style={{flex:1}}><Text style={s.presetName}>{presetData[preset][1]}</Text><Text style={s.presetDetail}>{presetData[preset][3]}</Text></View><View style={s.arrows}><Pressable onPress={()=>changePreset(-1)} style={s.arrow}><Text style={s.arrowText}>‹</Text></Pressable><Pressable onPress={()=>changePreset(1)} style={s.arrow}><Text style={s.arrowText}>›</Text></Pressable></View></View>
     <View style={s.presetFooter}><Text style={s.presetGenre}>{presetData[preset][2]}</Text><Text style={s.modified}>{dirty?'● UNSAVED CHANGES':'✓ ALL CHANGES SAVED'}</Text></View>
    </View>
-   <View style={s.sectionHead}><View><Text style={s.sectionTitle}>Effect chain</Text><Text style={s.sectionSub}>SIGNAL FLOW · INPUT → OUTPUT</Text></View><View style={s.count}><Text style={s.countText}>{effects.length} / 10</Text></View></View>
+   <View style={s.sectionHead}><View><Text style={s.sectionTitle}>Effect chain</Text><Text style={s.sectionSub}>9 FIXED MODULES · INPUT → OUTPUT</Text></View><View style={s.count}><Text style={s.countText}>{effects.length} / 9</Text></View></View>
    <View style={s.chainLegend}><View style={s.signalLine}/><Text style={s.legendText}>HOLD & DRAG BLOCKS TO REORDER</Text><Text style={s.legendEnd}>OUTPUT →</Text></View>
    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chain}>
     {effects.map((item,i)=><React.Fragment key={item.id}><EffectBlock item={item} index={i} count={effects.length} selected={item.id===selectedId} onSelect={setSelectedId} onToggle={id=>{const e=effects.find(x=>x.id===id);update(id,{enabled:!e.enabled});}} onMove={move}/>{i<effects.length-1&&<View style={s.connector}><View style={s.connectorLine}/><Text style={s.connectorArrow}>›</Text></View>}</React.Fragment>)}
-    <Pressable onPress={()=>setAddOpen(true)} style={s.addBlock}><Text style={s.addPlus}>＋</Text><Text style={s.addText}>ADD FX</Text></Pressable>
+    <Pressable onPress={()=>selected?.moduleId===0?Alert.alert('Noise Reduction','NR is a fixed module.'):setAddOpen(true)} style={s.addBlock}><Text style={s.addPlus}>⇄</Text><Text style={s.addText}>CHANGE</Text></Pressable>
    </ScrollView>
-   <View style={s.chainFoot}><Text style={s.chainFootText}>Tap to edit · Long-press and drag to move</Text><Text style={s.activeCount}>{effects.filter(e=>e.enabled).length} ACTIVE</Text></View>
+   <View style={s.chainFoot}><Text style={s.chainFootText}>Tap a fixed module · Hold and drag to reorder</Text><Text style={s.activeCount}>{effects.filter(e=>e.enabled).length} ACTIVE</Text></View>
    {selected&&<View style={s.parameterCard}><View style={s.parameterHead}><View style={[s.parameterIcon,{backgroundColor:selected.color+'20'}]}><Text style={{fontSize:20,color:selected.color}}>{selected.icon}</Text></View><View style={{flex:1}}><Text style={s.parameterTitle}>{selected.name}</Text><Text style={[s.parameterSub,{color:selected.color}]}>{selected.type.toUpperCase()} · SLOT {String(effects.findIndex(e=>e.id===selected.id)+1).padStart(2,'0')}</Text></View><Pressable onPress={()=>update(selected.id,{enabled:!selected.enabled})} style={[s.bypass,selected.enabled&&s.bypassOn]}><Text style={[s.bypassText,selected.enabled&&{color:C.green}]}>{selected.enabled?'ON':'BYPASSED'}</Text></Pressable></View>
     <View style={s.divider}/><View style={s.params}>{selected.labels.map((label,i)=><Param key={label} label={label} value={selected.values[i]} unit={selected.units[i]} color={selected.color} onChange={v=>update(selected.id,{values:selected.values.map((n,j)=>i===j?v:n)})}/>)}</View>
-    <View style={s.paramFooter}><Text style={s.paramFooterText}>PARAMETER CONTROL</Text><Text style={s.paramFooterHint}>Local preview · device sync pending</Text></View>
+    <View style={s.paramFooter}><Text style={s.paramFooterText}>PARAMETER CONTROL</Text><Text style={s.paramFooterHint}>Algorithm parameters · device sync pending</Text></View>
    </View>
-   <View style={s.hint}><Text style={{color:C.green}}>✦</Text><Text style={s.hintText}>Connect your Pocket Master to sync changes in real time.</Text></View>
+   <View style={s.hint}><Text style={{color:C.green}}>✦</Text><Text style={s.hintText}>Nine fixed Pocket Master modules · algorithm selection stays inside each module.</Text></View>
   </ScrollView>:tab==='Presets'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>SOUND COLLECTION</Text><Text style={s.pageTitle}>My presets</Text><View style={s.search}><Text style={{fontSize:19,color:C.muted}}>⌕</Text><Text style={s.searchText}>Search your presets</Text></View>{presetData.map((p,i)=><Pressable key={p[0]} onPress={()=>{setPreset(i);setTab('Editor');}} style={s.presetItem}><View style={s.presetListNo}><Text style={{color:C.green,fontWeight:'900'}}>{p[0]}</Text></View><View style={{flex:1}}><Text style={s.presetListName}>{p[1]}</Text><Text style={s.presetListSub}>{p[2]} · {p[3]}</Text></View><Text style={s.chevron}>›</Text></Pressable>)}</ScrollView>:tab==='Library'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>IR · NAM · TONE3000</Text><Text style={s.pageTitle}>Your library</Text>{[['▦','Impulse responses','Manage IR files and five user cabinet slots.','DEVICE CONNECTION REQUIRED'],['◉','NAM profiles','Validate NAM files and manage five user profile slots.','LIBRARY PHASE'],['↗','Tone3000','Discover and download community captures and IRs.','INTEGRATION PLANNED']].map(x=><View key={x[1]} style={s.libraryCard}><Text style={s.libraryIcon}>{x[0]}</Text><Text style={s.libraryTitle}>{x[1]}</Text><Text style={s.libraryDesc}>{x[2]}</Text><Text style={s.libraryTag}>{x[3]}</Text></View>)}</ScrollView>:<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>HARDWARE</Text><Text style={s.pageTitle}>Device manager</Text><View style={s.deviceCard}><View style={s.deviceGlyph}><Text style={{fontSize:32,color:C.green}}>⌁</Text></View><Text style={s.deviceName}>Sonicake Pocket Master</Text><Text style={s.deviceState}>●  No device connected</Text><Text style={s.deviceDesc}>Connect using USB-MIDI or Bluetooth LE MIDI. Device discovery and live synchronization will be enabled in the connectivity phase.</Text><View style={s.deviceButtons}><Pressable onPress={()=>Alert.alert('USB MIDI','USB-MIDI will be enabled in the connectivity phase.')} style={s.deviceButton}><Text style={s.deviceButtonText}>USB MIDI</Text></Pressable><Pressable onPress={()=>Alert.alert('Bluetooth LE','BLE-MIDI scanning will be enabled in the connectivity phase.')} style={s.deviceButton}><Text style={s.deviceButtonText}>BLUETOOTH</Text></Pressable></View></View></ScrollView>}
   <View style={s.tabBar}>{tabs.map(t=><Pressable key={t[0]} onPress={()=>setTab(t[0])} style={s.tab}><Text style={[s.tabIcon,tab===t[0]&&s.tabActive]}>{t[1]}</Text><Text style={[s.tabLabel,tab===t[0]&&s.tabActive]}>{t[0].toUpperCase()}</Text>{tab===t[0]&&<View style={s.tabIndicator}/>}</Pressable>)}</View>
-  <Modal visible={addOpen} transparent animationType="slide" onRequestClose={()=>setAddOpen(false)}><View style={s.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setAddOpen(false)}/><View style={s.sheet}><View style={s.sheetHandle}/><View style={s.sheetHead}><View><Text style={s.sheetTitle}>Add an effect</Text><Text style={s.sheetSub}>Choose a block for your signal chain</Text></View><Pressable onPress={()=>setAddOpen(false)}><Text style={s.close}>×</Text></Pressable></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingBottom:10}}>{categories.map(c=><Chip key={c} active={category===c} onPress={()=>setCategory(c)}>{c}</Chip>)}</ScrollView><ScrollView style={{maxHeight:360}}>{addable.map(e=><Pressable key={e.id} onPress={()=>add(e)} style={s.option}><View style={[s.optionIcon,{backgroundColor:e.color+'20'}]}><Text style={{color:e.color,fontSize:20}}>{e.icon}</Text></View><View style={{flex:1}}><Text style={s.optionName}>{e.name}</Text><Text style={s.optionType}>{e.type.toUpperCase()}</Text></View><Text style={s.optionPlus}>＋</Text></Pressable>)}</ScrollView></View></View></Modal>
+  <Modal visible={addOpen} transparent animationType="slide" onRequestClose={()=>setAddOpen(false)}><View style={s.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setAddOpen(false)}/><View style={s.sheet}><View style={s.sheetHandle}/><View style={s.sheetHead}><View><Text style={s.sheetTitle}>Change {selected?.module || 'module'} algorithm</Text><Text style={s.sheetSub}>Select an algorithm for this fixed module</Text></View><Pressable onPress={()=>setAddOpen(false)}><Text style={s.close}>×</Text></Pressable></View><ScrollView style={{maxHeight:360}}>{addable.map(e=><Pressable key={e.id} onPress={()=>add(e)} style={s.option}><View style={[s.optionIcon,{backgroundColor:e.color+'20'}]}><Text style={{color:e.color,fontSize:20}}>{e.icon}</Text></View><View style={{flex:1}}><Text style={s.optionName}>{e.name}</Text><Text style={s.optionType}>ALGORITHM · {selected?.module}</Text></View><Text style={s.optionPlus}>＋</Text></Pressable>)}</ScrollView></View></View></Modal>
  </View></SafeAreaView>;
 }
 
