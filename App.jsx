@@ -27,16 +27,16 @@ const catalog=[
 const presetData=[['U01','Modern Rhythm','METAL · RHYTHM','Tight low end · High gain'],['U02','Lead Sustain','LEAD · AMBIENT','Smooth mids · Long sustain'],['U03','Clean Glass','CLEAN · CHORUS','Bright · Spacious'],['U04','Classic Crunch','ROCK · CRUNCH','Vintage British drive']];
 
 function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove}){
- const dragging=useRef(false), pan=useRef(null), latest=useRef({index,count,onMove});
+ const touchAt=useRef(0), pan=useRef(null), latest=useRef({index,count,onMove});
  latest.current={index,count,onMove};
  if(!pan.current) pan.current=PanResponder.create({
   onStartShouldSetPanResponder:()=>false,
-  onMoveShouldSetPanResponder:(_,g)=>dragging.current&&Math.abs(g.dx)>7&&Math.abs(g.dx)>Math.abs(g.dy),
+  onMoveShouldSetPanResponderCapture:(_,g)=>Date.now()-touchAt.current>260&&Math.abs(g.dx)>7&&Math.abs(g.dx)>Math.abs(g.dy),
   onPanResponderRelease:(_,g)=>{const current=latest.current,shift=Math.round(g.dx/148);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));dragging.current=false;},
   onPanResponderTerminate:()=>{dragging.current=false;}
  });
- return <View {...pan.current.panHandlers} style={[s.blockOuter,selected&&s.blockSelected]}>
-  <Pressable delayLongPress={220} onLongPress={()=>{dragging.current=true;}} onPress={()=>onSelect(item.id)} style={s.block}>
+ return <View {...pan.current.panHandlers} onTouchStart={()=>{touchAt.current=Date.now();}} style={[s.blockOuter,selected&&s.blockSelected]}>
+  <Pressable onPress={()=>onSelect(item.id)} style={s.block}>
    <View style={s.blockTop}><View style={[s.fxIcon,{backgroundColor:item.color+'20',borderColor:item.color+'55'}]}><Text style={{fontSize:21,color:item.color,fontWeight:'800'}}>{item.icon}</Text></View><Pressable hitSlop={8} onPress={()=>onToggle(item.id)} style={[s.toggle,{backgroundColor:item.enabled?C.green:C.line}]}><View style={[s.toggleDot,item.enabled&&{alignSelf:'flex-end'}]}/></Pressable></View>
    <Text numberOfLines={1} style={s.fxName}>{item.name}</Text><Text style={[s.fxType,{color:item.color}]}>{item.type.toUpperCase()}</Text>
    <View style={s.blockBottom}><Text style={s.fxIndex}>{String(index+1).padStart(2,'0')}</Text><Text style={s.dragGlyph}>⠿</Text></View>
@@ -59,7 +59,7 @@ export default function App(){
  const move=(from,to)=>setEffects(old=>{const a=[...old],v=a.splice(from,1)[0];a.splice(to,0,v);setDirty(true);return a;});
  const categories=['All','Dynamics','Drive','Amp','Cabinet','Modulation','Delay','Reverb'];
  const addable=catalog.filter(e=>category==='All'||e.type===category);
- const add=e=>{const item={...e,id:e.id+'-'+Date.now(),enabled:true,values:[...e.values]};setEffects(old=>[...old,item]);setSelectedId(item.id);setDirty(true);setAddOpen(false);};
+ const add=e=>{if(effects.length>=10){Alert.alert('Effect chain full','Pocket Master supports up to 10 effect blocks in this editor.');return;}const item={...e,id:e.id+'-'+Date.now(),enabled:true,values:[...e.values]};setEffects(old=>[...old,item]);setSelectedId(item.id);setDirty(true);setAddOpen(false);};
  const tabs=[['Presets','▤'],['Editor','◈'],['Library','▣'],['Device','⌁']];
  const changePreset=d=>setPreset(v=>(v+d+presetData.length)%presetData.length);
  return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content" backgroundColor={C.bg}/><View style={s.app}>
