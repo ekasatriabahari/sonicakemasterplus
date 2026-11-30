@@ -41,7 +41,7 @@ function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragM
   onMoveShouldSetPanResponder:()=>!latest.current.locked,
   onPanResponderGrant:()=>{setDragging(true);startScrollOffset.current=latest.current.scrollOffsetRef.current;},
   onPanResponderMove:(_,g)=>{setDragX(g.dx);latest.current.onDragMove(g.moveX);},
-  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);const current=latest.current;const totalDx=g.dx+current.scrollOffsetRef.current-startScrollOffset.current;const shift=Math.round(totalDx/133);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
+  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);const current=latest.current;const totalDx=g.dx+current.scrollOffsetRef.current-startScrollOffset.current;const shift=Math.round(totalDx/76)+Math.round(g.dy/122)*5;if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
   onPanResponderTerminate:()=>{setDragging(false);setDragX(0);},
   onPanResponderTerminationRequest:()=>false
  });
@@ -75,14 +75,33 @@ export default function App(){
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
  const move=(from,to)=>{
-  const next=[...effects],positions=next.map((e,i)=>movableModules.includes(e.moduleId)?i:-1).filter(i=>i>=0);
-  const sourcePos=positions.indexOf(from);if(sourcePos<0)return;
-  const target=positions.reduce((best,pos)=>Math.abs(pos-to)<Math.abs(best-to)?pos:best,positions[0]);
-  const targetPos=positions.indexOf(target);if(targetPos===sourcePos)return;
-  const movable=positions.map(i=>next[i]);const [item]=movable.splice(sourcePos,1);movable.splice(targetPos,0,item);
-  positions.forEach((pos,i)=>{next[pos]=movable[i];});
-  setEffects(next);setDirty(true);
-  if(sessionRef.current?.connected)PocketMasterCommands.setChainOrder(sessionRef.current,next.map(module=>module.moduleId)).catch(error=>Alert.alert('Chain order not confirmed',error.message||'The device did not confirm the new signal-chain order.'));
+  const next=[...effects];
+  const groups=[];
+  for(let i=0;i<next.length;){
+   if(next[i].moduleId===2){
+    groups.push({fixed:true,items:next.slice(i,i+4)});
+    i+=4;
+   }else{
+    groups.push({fixed:false,items:[next[i]]});
+    i+=1;
+   }
+  }
+  const sourceId=effects[from]?.moduleId;
+  if(!movableModules.includes(sourceId))return;
+  const sourceGroup=groups.findIndex(group=>!group.fixed&&group.items[0].moduleId===sourceId);
+  if(sourceGroup<0)return;
+  let targetGroup=0,nearest=Infinity,position=0;
+  groups.forEach((group,index)=>{
+   const distance=Math.abs(position-to);
+   if(distance<nearest){nearest=distance;targetGroup=index;}
+   position+=group.items.length;
+  });
+  if(sourceGroup===targetGroup)return;
+  const [moving]=groups.splice(sourceGroup,1);
+  groups.splice(Math.min(targetGroup,groups.length),0,moving);
+  const reordered=groups.flatMap(group=>group.items);
+  setEffects(reordered);setDirty(true);
+  if(sessionRef.current?.connected)PocketMasterCommands.setChainOrder(sessionRef.current,reordered.map(module=>module.moduleId)).catch(error=>Alert.alert('Chain order not confirmed',error.message||'The device did not confirm the new signal-chain order.'));
  };
  const addable=selected?getEffectChoices(selected.moduleId).map(effect=>toModuleItem(moduleSpecs.find(spec=>spec.moduleId===selected.moduleId),effect)):[];
  const add=effect=>{if(!selected||selected.moduleId===0)return;const spec=moduleSpecs.find(x=>x.moduleId===selected.moduleId);const item=toModuleItem(spec,effect);setEffects(old=>old.map(module=>module.moduleId===selected.moduleId?{...module,...item,enabled:module.enabled}:module));setDirty(true);setAddOpen(false);if(sessionRef.current?.connected)PocketMasterCommands.setEffectType(sessionRef.current,selected.moduleId,effect.id).catch(error=>Alert.alert('Model change not confirmed',error.message||'Device did not confirm this model.'));};
@@ -98,7 +117,7 @@ export default function App(){
    {tab==='Editor'?<ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
     <View style={s.pageHeading}><View><Text style={s.eyebrow}>YOUR SOUND / LIVE EDITOR</Text><Text style={s.pageTitle}>Tone studio</Text></View><Pressable onPress={()=>Alert.alert('Save preset',deviceState.connected?'Preset save-to-slot is not yet implemented in this build.':'Preview only: changes are local and will not be written to the Pocket Master.')} style={s.saveButton}><View style={{flexDirection:'row',alignItems:'center',gap:6}}><Save size={13} color="#10150B"/><Text style={s.saveText}>SAVE</Text></View></Pressable></View>
     {locked&&<View style={s.lockBanner}><Lock size={14} color={C.orange}/><Text style={s.lockBannerText}>PREVIEW MODE · CONNECT POCKET MASTER TO UNLOCK</Text><Pressable onPress={()=>setTab('Device')}><Text style={s.lockBannerAction}>CONNECT</Text></Pressable></View>}
-    <View style={s.presetCard}><View style={s.presetAccent}/><View style={s.presetContent}><View style={s.presetTop}><View style={s.pill}><Text style={s.pillText}>{locked?'OFFLINE PREVIEW':presetBank==='factory'?'FACTORY PRESET':'USER PRESET'}</Text></View><Pressable disabled={locked} onPress={()=>setFavorite(!favorite)}><Text style={[s.star,{color:favorite?C.green:C.muted}]}><Star size={21} color={favorite?C.green:C.muted} fill={favorite?C.green:'transparent'}/></Text></Pressable></View><View style={s.presetMain}><View style={s.presetNumber}><Text style={[s.presetNumberText,locked&&s.lockedText]}>{currentPresetCode}</Text></View><View style={{flex:1}}><Text style={[s.presetName,locked&&s.lockedText]}>{currentPreset?.name}</Text><Text style={[s.presetDetail,locked&&s.lockedText]}>{currentPreset?.description}</Text></View><View style={s.arrows}><Pressable disabled={locked} onPress={()=>changePreset(-1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronLeft size={19} color={C.text}/></Pressable><Pressable disabled={locked} onPress={()=>changePreset(1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronRight size={19} color={C.text}/></Pressable></View></View><View style={s.presetFooter}><Text style={[s.presetGenre,locked&&s.lockedText]}>{locked?'PREVIEW DATA · NOT FROM DEVICE':presetBank==='factory'?'FACTORY BANK':'USER BANK'}</Text><View style={{flexDirection:'row',alignItems:'center',gap:4}}>{dirty?<Circle size={9} color={C.orange} fill={C.orange}/>:<CheckCircle2 size={10} color={C.green}/>}<Text style={s.modified}>{locked?'LOCKED':dirty?'UNSAVED':'SYNCED'}</Text></View></View></View></View>
+    <View style={s.presetCard}><View style={s.presetAccent}/><View style={s.presetContent}><View style={s.presetTop}><View style={s.pill}><Text style={s.pillText}>{locked?'OFFLINE PREVIEW':presetBank==='factory'?'FACTORY PRESET':'USER PRESET'}</Text></View><Pressable disabled={locked} onPress={()=>setFavorite(!favorite)}><Text style={[s.star,{color:favorite?C.green:C.muted}]}><Star size={21} color={favorite?C.green:C.muted} fill={favorite?C.green:'transparent'}/></Text></Pressable></View><View style={s.presetMain}><View style={s.presetNumber}><Text style={[s.presetNumberText,locked&&s.lockedText]}>{currentPresetCode}</Text></View><View style={{flex:1}}><Text style={[s.presetName,locked&&s.lockedText]}>{currentPreset?.name}</Text><Text style={[s.presetDetail,locked&&s.lockedText]}>{currentPreset?.description}</Text></View><View style={s.arrows}><Pressable onPress={()=>changePreset(-1) style={[s.arrow,locked&&s.lockedControl]}><ChevronLeft size={19} color={C.text}/></Pressable><Pressable onPress={()=>changePreset(1) style={[s.arrow,locked&&s.lockedControl]}><ChevronRight size={19} color={C.text}/></Pressable></View></View><View style={s.presetFooter}><Text style={[s.presetGenre,locked&&s.lockedText]}>{locked?'PREVIEW DATA · NOT FROM DEVICE':presetBank==='factory'?'FACTORY BANK':'USER BANK'}</Text><View style={{flexDirection:'row',alignItems:'center',gap:4}}>{dirty?<Circle size={9} color={C.orange} fill={C.orange}/>:<CheckCircle2 size={10} color={C.green}/>}<Text style={s.modified}>{locked?'LOCKED':dirty?'UNSAVED':'SYNCED'}</Text></View></View></View></View>
     <View style={s.sectionHead}><View><Text style={s.sectionTitle}>Signal chain</Text><Text style={s.sectionSub}>9 HARDWARE MODULES · DRAG MOVABLE EFFECTS</Text></View><View style={s.count}><Text style={s.countText}>5 MOVABLE · 4 FIXED</Text></View></View>
     <View style={s.chainLegend}><View style={s.signalLine}/><Text style={s.legendText}>INPUT</Text><ArrowRight size={13} color={C.green}/><Text style={s.legendEnd}>OUTPUT</Text></View>
     <View style={s.chainContainer}><View style={s.chainGrid}>{effects.map((item,i)=><EffectBlock key={item.id} item={item} index={i} count={effects.length} locked={false} selected={item.id===selectedId} onSelect={setSelectedId} onToggle={toggleModule} onMove={move} onDragMove={()=>{}} scrollOffsetRef={scrollOffsetRef}/>)}</View><View style={s.chainDirection}><Text style={s.chainFootText}>INPUT</Text><View style={s.directionLine}/><ArrowRight size={14} color={C.green}/><Text style={s.chainFootText}>OUTPUT</Text></View></View>
