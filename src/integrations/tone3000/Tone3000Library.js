@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
 import {getValidAccessToken} from './Tone3000Auth';
 import {requestTone3000} from './Tone3000Api';
+import {validateNamText} from '../../core/nam/namFormat';
 
 const LIBRARY_KEY = '@sonicake-master-plus/tone3000-library';
 const LIBRARY_DIR = `${RNFS.DocumentDirectoryPath}/sonicake-master-plus/library`;
@@ -76,6 +77,14 @@ export async function downloadTone3000Model(model, tone) {
     throw new Error(`Unduhan TONE3000 gagal (HTTP ${result.statusCode}).`);
   }
   const stat = await RNFS.stat(destination);
+  let namValidation = null;
+  if (isNam) {
+    try {
+      namValidation = validateNamText(await RNFS.readFile(destination, 'utf8'));
+    } catch (error) {
+      namValidation = {supported: false, error: error.message || 'Unsupported NAM format'};
+    }
+  }
   const isNam = extension === 'nam';
   const item = {
     id: `tone3000-${model.id || Date.now()}-${Date.now()}`,
@@ -85,7 +94,8 @@ export async function downloadTone3000Model(model, tone) {
     extension,
     type: isNam ? 'NAM' : (toneFormat === 'ir' ? 'IR' : 'WAV'),
     format: toneFormat,
-    compatibility: isNam ? 'NAM_NEEDS_CONVERSION' : 'IR_NEEDS_VALIDATION',
+    compatibility: isNam ? (namValidation?.supported ? 'NAM_SUPPORTED_NEEDS_CONVERSION' : 'NAM_UNSUPPORTED') : (toneFormat === 'ir' ? 'IR_NEEDS_VALIDATION' : 'AUDIO_ONLY'),
+    namValidation,
     size: Number(stat.size) || 0,
     source: 'TONE3000',
     toneId: tone?.id || model.tone_id || null,
