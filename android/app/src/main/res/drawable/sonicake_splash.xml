@@ -1,0 +1,8 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="#080B0D" />
+    <item
+        android:drawable="@drawable/sonicake_icon"
+        android:width="176dp"
+        android:height="176dp"
+        android:gravity="center" />
+</layer-list>
