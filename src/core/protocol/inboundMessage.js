@@ -8,10 +8,7 @@ const KNOWN=new Map([
 export function classifyInbound(frameHex){
  const hex=normalizeHex(frameHex),known=KNOWN.get(hex);
  if(known)return {type:known,hex};
- if(!hex.startsWith('8080F0')||!hex.endsWith('F7')||hex.length<12)return {type:'MALFORMED',hex};
- const payloadHex=hex.slice(6,-2);
- if(payloadHex.startsWith('1408'))return {type:'ACK',hex,payloadHex};
- if(payloadHex.startsWith('1245'))return {type:payloadHex.slice(4,6)==='00'?'PRESET_SAVED':'PRESET_MODIFIED',hex,payloadHex};
- return {type:'DATA',hex,payloadHex,field:payloadHex.slice(0,4)};
+ if(hex.startsWith('8080F0')&&hex.endsWith('F7')&&hex.length>=8)return {type:'DATA',hex};
+ return {type:'MALFORMED',hex};
 }
 export function classifyInboundBytes(bytes){return classifyInbound(normalizeHex(bytes));}
