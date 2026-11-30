@@ -1,11 +1,23 @@
-import {collapseNibbles, crc8Smbus, expandByte, hexToBytes, normalizeHex} from './hex';
+import {crc8Smbus, expandByte} from './hex';
 
-// Build a write frame from a payload of real bytes. Payload is nibble-expanded
-// before it is placed in the frame; CRC is computed over the collapsed payload.
+// Sonicake write framing: 8080 F0 CRC TT SS LL PAYLOAD F7.
+// Each real byte is nibble-expanded on the wire; CRC covers collapsed
+// (real-byte) TT + SS + LL + payload, not the F0/SysEx envelope.
 export function buildSysexWriteFrame(payloadBytes) {
-  const payload = Array.from(payloadBytes, byte => expandByte((byte & 0xff).toString(16).padStart(2, '0'))).join('');
-  const crc = crc8Smbus(hexToBytes(collapseNibbles(payload)));
-  return `8080F0${expandByte(crc.toString(16).padStart(2, '0'))}0001000001030101${payload}F7`;
+  const payload = Array.from(payloadBytes, value => {
+    if (!Number.isInteger(value) || value < 0 || value > 0xff) throw new RangeError('Payload values must be bytes');
+    return value;
+  });
+  if (payload.length > 0xff) throw new RangeError('Payload is too large for one frame');
+
+  const header = [0x01, 0x00, payload.length];
+  const crc = crc8Smbus([...header, ...payload]);
+  const body = [
+    'F0',
+    ...[crc, ...header, ...payload].map(value => expandByte(value.toString(16).padStart(2, '0'))),
+    'F7',
+  ].join('');
+  return `8080${body}`;
 }
 
 export function buildPresetFieldFrame(field, value) {
