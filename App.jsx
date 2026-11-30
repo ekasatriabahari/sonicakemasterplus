@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Activity, AudioWaveform, Zap, Guitar, SlidersHorizontal, Waves, Clock3, Droplets, GripVertical, X, Save, Star, ChevronLeft, ChevronRight, ArrowRight, ArrowUpRight, Sparkles, Plus, Library, CheckCircle2, Circle, Lock} from 'lucide-react-native';
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
+import {getEffectChoices, getEffectDefinition, decodeSelectedEffects, decodeParameterValues} from './src/data/effectCatalog';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
 import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
 import {PocketMasterSession} from './src/core/midi/pocketMasterSession';
@@ -31,6 +31,18 @@ const starter=moduleSpecs.map(spec=>{
 });
 const presetData=[...Array.from({length:50},(_,i)=>({code:`F${String(i+1).padStart(2,'0')}`,bank:'factory',name:`Factory preset F${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'})),...Array.from({length:50},(_,i)=>({code:`P${String(i+1).padStart(2,'0')}`,bank:'user',name:`User preset P${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'}))];
 const tabs=[['Presets',Library],['Editor',SlidersHorizontal],['Library',Library],['Device',AudioWaveform]];
+function effectsFromPresetDump(hex){
+ const selected=decodeSelectedEffects(hex);
+ const values=decodeParameterValues(hex,selected);
+ return moduleSpecs.map(spec=>{
+  const effectId=selected[spec.moduleId]??spec.defaultEffect;
+  const definition=getEffectDefinition(effectId);
+  const effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
+  const item=toModuleItem(spec,effect);
+  const moduleValues=values[spec.moduleId]||{};
+  return {...item,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)};
+ });
+}
 
 function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragMove,scrollOffsetRef,locked=false}){
  const [dragging,setDragging]=useState(false),[dragX,setDragX]=useState(0);
@@ -65,7 +77,7 @@ export default function App(){
  const [hasSkipped,setHasSkipped]=useState(false);
  const locked=!deviceState.connected;
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}},onMessage:message=>{if(message.type==='DATA'&&message.hex?.length>=822)setEffects(effectsFromPresetDump(message.hex));}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
@@ -105,7 +117,7 @@ export default function App(){
  };
  const addable=selected?getEffectChoices(selected.moduleId).map(effect=>toModuleItem(moduleSpecs.find(spec=>spec.moduleId===selected.moduleId),effect)):[];
  const add=effect=>{if(!selected||selected.moduleId===0)return;const spec=moduleSpecs.find(x=>x.moduleId===selected.moduleId);const item=toModuleItem(spec,effect);setEffects(old=>old.map(module=>module.moduleId===selected.moduleId?{...module,...item,enabled:module.enabled}:module));setDirty(true);setAddOpen(false);if(sessionRef.current?.connected)PocketMasterCommands.setEffectType(sessionRef.current,selected.moduleId,effect.id).catch(error=>Alert.alert('Model change not confirmed',error.message||'Device did not confirm this model.'));};
- const selectPreset=(bank,index)=>{const code=`${bank==='factory'?'F':'P'}${String(index+1).padStart(2,'0')}`;setPresetBank(bank);setPresetIndex(index);setDirty(false);if(sessionRef.current?.connected)PocketMasterCommands.selectPreset(sessionRef.current,code,bank).catch(error=>Alert.alert('Preset not loaded',error.message||'Device did not confirm this preset.'));};
+ const selectPreset=(bank,index)=>{const code=`${bank==='factory'?'F':'P'}${String(index+1).padStart(2,'0')}`;setPresetBank(bank);setPresetIndex(index);setDirty(false);if(sessionRef.current?.connected)PocketMasterCommands.selectPreset(sessionRef.current,code,bank).then(()=>sessionRef.current.requestPresetState()).catch(error=>Alert.alert('Preset not loaded',error.message||'Device did not confirm this preset.'));};
  const changePreset=d=>selectPreset(presetBank,(presetIndex+d+50)%50);
  const toggleModule=id=>{const item=effects.find(x=>x.id===id);if(!item)return;const enabled=!item.enabled;update(id,{enabled});if(sessionRef.current?.connected)PocketMasterCommands.setModuleState(sessionRef.current,item.moduleId,enabled).catch(error=>Alert.alert('Bypass not confirmed',error.message||'Device did not confirm module state.'));};
  const changeParameter=(index,value)=>{const values=selected.values.map((n,j)=>index===j?value:n);update(selected.id,{values});const parameter=selected.parameterDefs?.[index];if(sessionRef.current?.connected&&parameter)PocketMasterCommands.setParameter(sessionRef.current,selected.moduleId,parameter.algId,value).catch(error=>Alert.alert('Parameter not confirmed',error.message||'Device did not confirm parameter value.'));};
