@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {listUsbMidiDevices,startBleMidiScan,stopBleMidiScan,subscribeBleDevices} from './pocketMidiNative';
-import {Cable, Bluetooth, Radar, RefreshCw, Square, Radio, CircleCheck, PlugZap, X, ArrowRight} from 'lucide-react-native';
+import {Cable, Bluetooth, Radar, RefreshCw, Square, CheckCircle2, X} from 'lucide-react-native';
 
 const C={bg:'#080B0D',panel:'#11191D',line:'#263238',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF',purple:'#C3A3FF'};
 
@@ -74,7 +74,7 @@ export default function PocketDeviceScreen({session,connection={}}){
    <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':(canConnect?'BLE MIDI':'BLUETOOTH DEVICE')+' · '+device.address}</Text>
   </View>
   <Pressable disabled={Boolean(loading)||!canConnect} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={[s.pairButton,!canConnect&&{backgroundColor:'#293238'}]}>
-   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={[s.pairText,!canConnect&&{color:C.muted}]}>{canConnect?(loading?'MENGHUBUNGKAN…':'HUBUNGKAN'):'NON-MIDI'}</Text>}
+   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<View style={{flexDirection:'row',alignItems:'center',gap:6}}><ActivityIndicator color="#10150B" size="small"/><Text style={s.pairText}>MENGHUBUNGKAN</Text></View>:<Text style={[s.pairText,!canConnect&&{color:C.muted}]}>{canConnect?'HUBUNGKAN':'NON-MIDI'}</Text>}
   </Pressable>
  </View>;
  };
@@ -109,7 +109,7 @@ export default function PocketDeviceScreen({session,connection={}}){
    {bleDevices.map(device=><DeviceRow key={'ble-'+device.address} device={device} kind="BLE"/>)}
    {!usbDevices.length&&!bleDevices.length&&loading!=='usb'?<View style={s.empty}><Text style={s.emptyText}>{scanning?'Belum ada perangkat terdeteksi.':'Belum ada perangkat.'}</Text><Text style={s.emptyHint}>Hubungkan kabel USB atau aktifkan Bluetooth MIDI pada Pocket Master.</Text></View>:null}
    {!!error&&<View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
-   {connection.state==='connecting'?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><ActivityIndicator color={C.green}/><Text style={s.connectedTitle}>Menghubungkan ke Pocket Master…</Text></View><Text style={s.connectedMeta}>Menunggu Android membuka koneksi BLE-MIDI.</Text></View>:null}{connection.connected?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><CircleCheck size={16} color={C.green}/><Text style={s.connectedTitle}>Pocket Master terhubung</Text></View><Text style={s.connectedMeta}>{String(connection.transport||'MIDI').toUpperCase()} · ONLINE</Text><Pressable onPress={disconnect} style={s.disconnectButton}><View style={{flexDirection:'row',alignItems:'center',gap:6}}><X size={12} color={C.orange}/><Text style={s.disconnectText}>PUTUSKAN</Text></View></Pressable></View>:null}
+   {connection.state==='connecting'?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><ActivityIndicator color={C.green}/><Text style={s.connectedTitle}>Menghubungkan ke Pocket Master…</Text></View><Text style={s.connectedMeta}>Menunggu Android membuka koneksi BLE-MIDI.</Text></View>:null}{connection.connected?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><CheckCircle2 size={16} color={C.green}/><Text style={s.connectedTitle}>Pocket Master terhubung</Text></View><Text style={s.connectedMeta}>{String(connection.transport||'MIDI').toUpperCase()} · ONLINE</Text><Pressable onPress={disconnect} style={s.disconnectButton}><View style={{flexDirection:'row',alignItems:'center',gap:6}}><X size={12} color={C.orange}/><Text style={s.disconnectText}>PUTUSKAN</Text></View></Pressable></View>:null}
    <Text style={s.footer}>Pilih perangkat untuk masuk ke Tone Studio.</Text>
   </ScrollView>
  </View>;
@@ -144,7 +144,7 @@ const s=StyleSheet.create({
  deviceRow:{flexDirection:'row',alignItems:'center',gap:10,padding:11,backgroundColor:C.panel,borderRadius:12,borderWidth:1,borderColor:C.line,marginBottom:8},
  deviceIcon:{width:36,height:36,borderRadius:10,alignItems:'center',justifyContent:'center'},
  deviceName:{fontSize:11,fontWeight:'900',color:C.text},deviceMeta:{fontSize:8,color:C.muted,marginTop:4},
- pairButton:{backgroundColor:C.green,paddingHorizontal:11,paddingVertical:10,borderRadius:8,minWidth:85,alignItems:'center'},
+ pairButton:{backgroundColor:C.green,paddingHorizontal:11,paddingVertical:10,borderRadius:8,minWidth:85,alignItems:'center',justifyContent:'center'},
  pairText:{fontSize:8,fontWeight:'900',color:'#10150B',letterSpacing:.4},
  empty:{alignItems:'center',paddingHorizontal:20,paddingVertical:22,backgroundColor:C.panel,borderRadius:12,borderWidth:1,borderColor:C.line,borderStyle:'dashed'},
  emptyText:{fontSize:11,color:C.text,fontWeight:'800'},emptyHint:{fontSize:9,color:C.muted,textAlign:'center',lineHeight:15,marginTop:5},
