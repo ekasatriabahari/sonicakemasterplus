@@ -141,7 +141,6 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
             val item = Arguments.createMap()
             item.putString("address", device.address)
             item.putString("name", name)
-            item.putString("rssi", result.rssi.toString())
             item.putInt("rssi", result.rssi)
             emit("pocketMidiBleDevice", item)
           }
