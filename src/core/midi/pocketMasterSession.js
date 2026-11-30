@@ -74,11 +74,27 @@ export class PocketMasterSession {
   }
 
   async initializeDevice() {
-    const result = {session: null, preset: null, irNames: null, cloneNames: null};
-    try { result.session = await this.enterEditSession(); } catch {}
-    try { result.preset = await this.requestPresetState(); } catch {}
-    try { result.irNames = await this.requestUserNames('ir'); } catch {}
-    try { result.cloneNames = await this.requestUserNames('clone'); } catch {}
+    const result = {session: null, preset: null, irNames: null, cloneNames: null, errors: []};
+    const steps = [
+      ['session', () => this.enterEditSession()],
+      ['preset', () => this.requestPresetState()],
+      ['irNames', () => this.requestUserNames('ir')],
+      ['cloneNames', () => this.requestUserNames('clone')],
+    ];
+    for (const [key, run] of steps) {
+      try {
+        result[key] = await run();
+        if (!result[key]) result.errors.push(key + ': perangkat tidak mengirim respons.');
+      } catch (error) {
+        result.errors.push(key + ': ' + (error?.message || 'permintaan gagal'));
+      }
+    }
+    this.onState({
+      connected: true,
+      transport: this.transport,
+      state: result.errors.length ? 'ready_with_warnings' : 'ready',
+      initializationErrors: result.errors,
+    });
     return result;
   }
 
