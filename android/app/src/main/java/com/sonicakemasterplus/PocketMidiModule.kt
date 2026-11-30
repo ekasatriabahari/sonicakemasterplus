@@ -136,8 +136,12 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
           val systemName = try { device.name?.trim()?.takeIf { it.isNotEmpty() } } catch (_: SecurityException) { null }
           val name = advertisedName ?: systemName ?: "Perangkat BLE • ${device.address.takeLast(5)}"
           val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
-          val isMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
-            name.contains("midi", true) || name.contains("pocket", true) || name.contains("sonicake", true)
+          // Match the standard BLE-MIDI GATT service, as SonicMaster does.
+          // Do not infer MIDI support from a device name: ordinary BLE devices
+          // may contain words such as "MIDI", "Pocket", or "Sonicake".
+          val isMidi = serviceUuids.any {
+            it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true)
+          }
           // Only expose BLE MIDI devices to the pairing screen.
           if (isMidi) {
             val item = Arguments.createMap()
