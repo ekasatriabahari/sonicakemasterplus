@@ -30,10 +30,11 @@ export class MultiPacketReassembler {
     // Raw MIDI starts at F0 (the optional BLE 8080 timestamp is already gone):
     // CRC[1..2], total[3..4], packet index[5..6], payload length[7..8],
     // nibble-expanded payload[9..last-1].
+    const checksum = readExpandedByte(packet, 1);
     const total = readExpandedByte(packet, 3);
     const current = readExpandedByte(packet, 5);
     const payloadLength = readExpandedByte(packet, 7);
-    if (total === null || current === null || payloadLength === null) return null;
+    if (checksum === null || total === null || current === null || payloadLength === null) return null;
     if (total < 1 || total > 64 || current >= total) return null;
 
     const payload = packet.slice(9, -1);
