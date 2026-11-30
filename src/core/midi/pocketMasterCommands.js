@@ -1,5 +1,6 @@
 import commandLibrary from '../../data/command_library.json';
 import {MODULES} from '../../data/effectCatalog';
+import characterMap from '../../data/character_map.json';
 
 function requireFrame(frame, description) {
   if (typeof frame !== 'string' || !frame.startsWith('8080F0') || !frame.endsWith('F7')) {
@@ -52,6 +53,65 @@ export function getGlobalValueFrame(name, value) {
   return requireFrame(table?.[String(value)], `global setting ${name}=${value}`);
 }
 
+
+const characterCodes = Object.fromEntries(
+  Object.entries(characterMap)
+    .filter(([, character]) => character != null)
+    .map(([code, character]) => [character, code]),
+);
+
+function encodePresetName(name) {
+  const chars = String(name).split('');
+  if (!chars.length || chars.length > 10) {
+    throw new Error('Preset name must contain 1 to 10 characters');
+  }
+  const encoded = chars.map(character => {
+    const code = characterCodes[character];
+    if (!code) throw new Error(`Unsupported preset-name character: ${character}`);
+    return code;
+  });
+  while (encoded.length < 10) encoded.push('0000');
+  return encoded.join('');
+}
+
+function collapseNibbles(hex) {
+  let output = '';
+  for (let i = 0; i < hex.length; i += 2) output += hex[i + 1] ?? hex[i];
+  return output;
+}
+
+function crc8Smbus(hex) {
+  const bytes = hex.match(/.{2}/g) || [];
+  let crc = 0;
+  bytes.forEach(pair => {
+    crc ^= parseInt(pair, 16);
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 0x80 ? (crc << 1) ^ 0x07 : crc << 1;
+      crc &= 0xff;
+    }
+  });
+  return crc.toString(16).toUpperCase().padStart(2, '0');
+}
+
+function expandByte(hex) {
+  const value = hex.toUpperCase().padStart(2, '0');
+  return `0${value[0]}0${value[1]}`;
+}
+
+export function getSavePresetFrame(slot, name) {
+  if (!Number.isInteger(slot) || slot < 1 || slot > 50) {
+    throw new Error('Save destination must be a User preset slot P01–P50');
+  }
+  const valueHex = (slot - 1).toString(16).padStart(2, '0');
+  const presetBytes = `0${valueHex[0]}0${valueHex[1]}`;
+  const template = '0001000001030101040a{PRESET_BYTES}000000000000{ENCODED_NAME}000000000000';
+  const payload = template
+    .replace('{PRESET_BYTES}', presetBytes)
+    .replace('{ENCODED_NAME}', encodePresetName(name));
+  const crc = crc8Smbus(collapseNibbles(payload));
+  return `8080F0${expandByte(crc)}${payload.toUpperCase()}F7`;
+}
+
 async function sendAcked(session, frame, label) {
   if (!session?.connected) throw new Error('Pocket Master is not connected');
   const ack = await session.sendAndWaitForAck(frame, 1200);
@@ -73,6 +133,8 @@ export const PocketMasterCommands = {
     sendAcked(session, getChainOrderFrame(moduleIds), 'effect chain order'),
   selectPreset: (session, presetId, bank = 'user') =>
     sendAcked(session, getPresetSelectFrame(presetId, bank), `preset ${presetId}`),
+  savePreset: (session, slot, name) =>
+    sendAcked(session, getSavePresetFrame(slot, name), `save preset P${String(slot).padStart(2, '0')}`),
   setGlobalValue: (session, name, value) =>
     sendAcked(session, getGlobalValueFrame(name, value), `global setting ${name}`),
 };
