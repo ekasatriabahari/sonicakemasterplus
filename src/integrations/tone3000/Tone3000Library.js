@@ -77,6 +77,7 @@ export async function downloadTone3000Model(model, tone) {
     throw new Error(`Unduhan TONE3000 gagal (HTTP ${result.statusCode}).`);
   }
   const stat = await RNFS.stat(destination);
+  const isNam = extension === 'nam';
   let namValidation = null;
   if (isNam) {
     try {
@@ -85,7 +86,6 @@ export async function downloadTone3000Model(model, tone) {
       namValidation = {supported: false, error: error.message || 'Unsupported NAM format'};
     }
   }
-  const isNam = extension === 'nam';
   const item = {
     id: `tone3000-${model.id || Date.now()}-${Date.now()}`,
     name: model.name || tone?.title || baseName,
