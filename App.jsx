@@ -3,6 +3,7 @@ import {Activity, AudioWaveform, Zap, Guitar, SlidersHorizontal, Waves, Clock3, 
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {getEffectChoices, getEffectDefinition, decodeSelectedEffects, decodeParameterValues} from './src/data/effectCatalog';
+import characterMap from './src/data/character_map.json';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
 import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
 import {PocketMasterSession} from './src/core/midi/pocketMasterSession';
@@ -31,17 +32,61 @@ const starter=moduleSpecs.map(spec=>{
 });
 const presetData=[...Array.from({length:50},(_,i)=>({code:`F${String(i+1).padStart(2,'0')}`,bank:'factory',name:`Factory preset F${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'})),...Array.from({length:50},(_,i)=>({code:`P${String(i+1).padStart(2,'0')}`,bank:'user',name:`User preset P${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'}))];
 const tabs=[['Presets',Library],['Editor',SlidersHorizontal],['Library',Library],['Device',AudioWaveform]];
+function decodePresetNames(frameHex){
+ let payload=String(frameHex).toUpperCase();
+ if(payload.startsWith('8080F0'))payload=payload.slice(6);else if(payload.startsWith('F0'))payload=payload.slice(2);
+ if(payload.endsWith('F7'))payload=payload.slice(0,-2);
+ const names={};
+ for(let i=0;i<100;i++){
+  const start=(20+40*i)*2,block=payload.slice(start,start+40);
+  if(block.length!==40)continue;
+  let padding=false,hasChar=false,name='',valid=true;
+  for(let j=0;j<10;j++){
+   const code=block.slice(j*4,j*4+4);
+   if(padding){if(code!=='0000'){valid=false;break;}continue;}
+   if(!Object.prototype.hasOwnProperty.call(characterMap,code)){valid=false;break;}
+   const character=characterMap[code];
+   if(character==null){padding=true;continue;}
+   hasChar=true;name+=character;
+  }
+  if(valid&&hasChar){const number=i%50+1;const code=(i<50?'P':'F')+String(number).padStart(2,'0');names[code]=name;}
+ }
+ return names;
+}
+function decodePresetStructure(hex){
+ const fallback={chainOrder:moduleSpecs.map(spec=>spec.module),moduleStates:{}};
+ try{
+  if(hex.length<422)return fallback;
+  const packet=`8080F00706000100000000${hex.slice(22,422)}F7`;
+  const bytes=packet.match(/.{2}/g)||[];
+  const payload=bytes.slice(5,-1),payloadText=payload.join('');
+  const marker='0A000000',markerIndex=payloadText.lastIndexOf(marker);
+  if(markerIndex<0||markerIndex%2!==0)return fallback;
+  const chainByteIndex=markerIndex/2,globalIndex=chainByteIndex-10,n1=chainByteIndex-13,n2=chainByteIndex-12;
+  if(globalIndex<0||n1<0||!payload[n1]||!payload[n2])return fallback;
+  const globalByte=parseInt(payload[globalIndex],16),isClone=(globalByte&2)!==0,rvbOn=(globalByte&1)!==0;
+  const bitmask=parseInt(payload[n1][1]+payload[n2][1],16),moduleStates={};
+  moduleSpecs.forEach(spec=>{let enabled=spec.moduleId===8?rvbOn:(bitmask&(1<<spec.moduleId))!==0;if(isClone&&spec.moduleId===4)enabled=true;moduleStates[spec.module]=enabled;});
+  const chainData=payload.slice(chainByteIndex+4),ids=[],seen=new Set();
+  for(let i=0;i<chainData.length-1&&ids.length<9;i++){
+   const id=parseInt(chainData[i],16);
+   if(Number.isInteger(id)&&moduleSpecs.some(spec=>spec.moduleId===id)&&chainData[i+1]==='00'&&!seen.has(id)){ids.push(id);seen.add(id);i++;}
+  }
+  if(!seen.has(0))ids.unshift(0);
+  moduleSpecs.forEach(spec=>{if(!seen.has(spec.moduleId))ids.push(spec.moduleId);});
+  return {chainOrder:ids.map(id=>moduleSpecs.find(spec=>spec.moduleId===id).module),moduleStates};
+ }catch{return fallback;}
+}
 function effectsFromPresetDump(hex){
- const selected=decodeSelectedEffects(hex);
- const values=decodeParameterValues(hex,selected);
- return moduleSpecs.map(spec=>{
-  const effectId=selected[spec.moduleId]??spec.defaultEffect;
-  const definition=getEffectDefinition(effectId);
+ const selected=decodeSelectedEffects(hex),values=decodeParameterValues(hex,selected),state=decodePresetStructure(hex);
+ const byId=new Map(moduleSpecs.map(spec=>{
+  const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=getEffectDefinition(effectId);
   const effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
-  const item=toModuleItem(spec,effect);
-  const moduleValues=values[spec.moduleId]||{};
-  return {...item,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)};
- });
+  const item=toModuleItem(spec,effect),moduleValues=values[spec.moduleId]||{};
+  return [spec.moduleId,{...item,enabled:state.moduleStates[spec.module]??true,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)}];
+ }));
+ const order=state.chainOrder.map(name=>moduleSpecs.find(spec=>spec.module===name)?.moduleId).filter(id=>id!==undefined);
+ return [...order,...moduleSpecs.map(spec=>spec.moduleId).filter(id=>!order.includes(id))].map(id=>byId.get(id));
 }
 
 function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragMove,scrollOffsetRef,locked=false}){
@@ -77,9 +122,9 @@ export default function App(){
  const [hasSkipped,setHasSkipped]=useState(false);
  const locked=!deviceState.connected;
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}},onMessage:message=>{if(message.type==='DATA'&&message.hex?.length>=822)setEffects(effectsFromPresetDump(message.hex));}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const loadPresetNames=async()=>{for(let attempt=0;attempt<3;attempt++){const dump=await sessionRef.current.requestPresetNames(4000);if(dump){const names=decodePresetNames(dump);if(Object.keys(names).length){setPresetNames(names);return;}}}};loadPresetNames().catch(()=>{});}},onMessage:message=>{if(message.type==='DATA'&&message.hex?.substring(22,30)==='01020401')setEffects(effectsFromPresetDump(message.hex));}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
- const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
+ const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[presetNames,setPresetNames]=useState({}),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
  const currentPreset=presetData.find(item=>item.code===currentPresetCode);
  const scrollOffsetRef=useRef(0);
@@ -129,14 +174,14 @@ export default function App(){
    {tab==='Editor'?<ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
     <View style={s.pageHeading}><View><Text style={s.eyebrow}>YOUR SOUND / LIVE EDITOR</Text><Text style={s.pageTitle}>Tone studio</Text></View><Pressable onPress={()=>Alert.alert('Save preset',deviceState.connected?'Preset save-to-slot is not yet implemented in this build.':'Preview only: changes are local and will not be written to the Pocket Master.')} style={s.saveButton}><View style={{flexDirection:'row',alignItems:'center',gap:6}}><Save size={13} color="#10150B"/><Text style={s.saveText}>SAVE</Text></View></Pressable></View>
     {locked&&<View style={s.lockBanner}><Lock size={14} color={C.orange}/><Text style={s.lockBannerText}>OFFLINE PREVIEW · LOCAL INTERACTION ONLY</Text><Pressable onPress={()=>setTab('Device')}><Text style={s.lockBannerAction}>CONNECT</Text></Pressable></View>}
-    <View style={s.presetCard}><View style={s.presetAccent}/><View style={s.presetContent}><View style={s.presetTop}><View style={s.pill}><Text style={s.pillText}>{locked?'OFFLINE PREVIEW':presetBank==='factory'?'FACTORY PRESET':'USER PRESET'}</Text></View><Pressable disabled={locked} onPress={()=>setFavorite(!favorite)}><Text style={[s.star,{color:favorite?C.green:C.muted}]}><Star size={21} color={favorite?C.green:C.muted} fill={favorite?C.green:'transparent'}/></Text></Pressable></View><View style={s.presetMain}><View style={s.presetNumber}><Text style={[s.presetNumberText,locked&&s.lockedText]}>{currentPresetCode}</Text></View><View style={{flex:1}}><Text style={[s.presetName,locked&&s.lockedText]}>{currentPreset?.name}</Text><Text style={[s.presetDetail,locked&&s.lockedText]}>{currentPreset?.description}</Text></View><View style={s.arrows}><Pressable onPress={()=>changePreset(-1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronLeft size={19} color={C.text}/></Pressable><Pressable onPress={()=>changePreset(1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronRight size={19} color={C.text}/></Pressable></View></View><View style={s.presetFooter}><Text style={[s.presetGenre,locked&&s.lockedText]}>{locked?'PREVIEW DATA · NOT FROM DEVICE':presetBank==='factory'?'FACTORY BANK':'USER BANK'}</Text><View style={{flexDirection:'row',alignItems:'center',gap:4}}>{dirty?<Circle size={9} color={C.orange} fill={C.orange}/>:<CheckCircle2 size={10} color={C.green}/>}<Text style={s.modified}>{locked?'PREVIEW':dirty?'UNSAVED':'SYNCED'}</Text></View></View></View></View>
+    <View style={s.presetCard}><View style={s.presetAccent}/><View style={s.presetContent}><View style={s.presetTop}><View style={s.pill}><Text style={s.pillText}>{locked?'OFFLINE PREVIEW':presetBank==='factory'?'FACTORY PRESET':'USER PRESET'}</Text></View><Pressable disabled={locked} onPress={()=>setFavorite(!favorite)}><Text style={[s.star,{color:favorite?C.green:C.muted}]}><Star size={21} color={favorite?C.green:C.muted} fill={favorite?C.green:'transparent'}/></Text></Pressable></View><View style={s.presetMain}><View style={s.presetNumber}><Text style={[s.presetNumberText,locked&&s.lockedText]}>{currentPresetCode}</Text></View><View style={{flex:1}}><Text style={[s.presetName,locked&&s.lockedText]}>{presetNames[currentPresetCode]||currentPreset?.name}</Text><Text style={[s.presetDetail,locked&&s.lockedText]}>{presetNames[currentPresetCode]?'NAME SYNCED FROM POCKET MASTER':currentPreset?.description}</Text></View><View style={s.arrows}><Pressable onPress={()=>changePreset(-1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronLeft size={19} color={C.text}/></Pressable><Pressable onPress={()=>changePreset(1)} style={[s.arrow,locked&&s.lockedControl]}><ChevronRight size={19} color={C.text}/></Pressable></View></View><View style={s.presetFooter}><Text style={[s.presetGenre,locked&&s.lockedText]}>{locked?'PREVIEW DATA · NOT FROM DEVICE':presetBank==='factory'?'FACTORY BANK':'USER BANK'}</Text><View style={{flexDirection:'row',alignItems:'center',gap:4}}>{dirty?<Circle size={9} color={C.orange} fill={C.orange}/>:<CheckCircle2 size={10} color={C.green}/>}<Text style={s.modified}>{locked?'PREVIEW':dirty?'UNSAVED':'SYNCED'}</Text></View></View></View></View>
     <View style={s.sectionHead}><View><Text style={s.sectionTitle}>Signal chain</Text><Text style={s.sectionSub}>9 HARDWARE MODULES · DRAG MOVABLE EFFECTS</Text></View><View style={s.count}><Text style={s.countText}>5 MOVABLE · 4 FIXED</Text></View></View>
     <View style={s.chainLegend}><View style={s.signalLine}/><Text style={s.legendText}>INPUT</Text><ArrowRight size={13} color={C.green}/><Text style={s.legendEnd}>OUTPUT</Text></View>
     <View style={s.chainContainer}><View style={s.chainGrid}>{effects.map((item,i)=><EffectBlock key={item.id} item={item} index={i} count={effects.length} locked={false} selected={item.id===selectedId} onSelect={setSelectedId} onToggle={toggleModule} onMove={move} onDragMove={()=>{}} scrollOffsetRef={scrollOffsetRef}/>)}</View><View style={s.chainDirection}><Text style={s.chainFootText}>INPUT</Text><View style={s.directionLine}/><ArrowRight size={14} color={C.green}/><Text style={s.chainFootText}>OUTPUT</Text></View></View>
     <View style={s.chainFoot}><Text style={s.chainFootText}>Fixed block: DRV · AMP · IR · EQ</Text><Text style={s.activeCount}>{effects.filter(e=>e.enabled).length} ACTIVE</Text></View>
     {selected&&<View style={s.parameterCard}><View style={s.parameterHead}><View style={[s.parameterIcon,{backgroundColor:selected.color+'20'}]}><selected.icon size={22} color={selected.color} strokeWidth={2.1}/></View><View style={{flex:1}}><Text style={s.parameterTitle}>{selected.name}</Text><Text style={[s.parameterSub,{color:selected.color}]}>{selected.module} MODULE · SLOT {String(effects.findIndex(e=>e.id===selected.id)+1).padStart(2,'0')}</Text></View><Pressable onPress={()=>toggleModule(selected.id)} style={[s.bypass,selected.enabled&&s.bypassOn]}><Text style={[s.bypassText,selected.enabled&&{color:C.green}]}>{selected.enabled?'ON':'BYPASSED'}</Text></Pressable></View><View style={s.divider}/><View style={s.params}>{selected.labels.map((label,i)=><Param key={label} label={label} value={selected.values[i]} unit={selected.units[i]} color={selected.color} disabled={false} onChange={v=>changeParameter(i,v)}/>)}</View><View style={s.paramFooter}><Text style={s.paramFooterText}>MODULE PARAMETERS</Text><Pressable onPress={()=>setAddOpen(true)}><View style={{flexDirection:'row',alignItems:'center',gap:4}}><Text style={s.changeType}>CHANGE MODEL</Text><ArrowUpRight size={12} color={C.green}/></View></Pressable></View></View>}
     <View style={s.note}><Sparkles size={16} color={C.green}/><Text style={s.noteText}>{locked?'OFFLINE PREVIEW · UI edits are local only. Hardware preset names and live parameter values appear after connection.':'DRV · AMP · IR · EQ stay together as a fixed block. NR, FX1, FX2, DLY and RVB are reorderable.'}</Text></View>
-   </ScrollView>:tab==='Presets'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>POCKET MASTER · 100 PRESET SLOTS</Text><Text style={s.pageTitle}>Preset browser</Text><View style={s.bankTabs}><Pressable onPress={()=>{setPresetBank('factory');}} style={[s.bankTab,presetBank==='factory'&&s.bankTabActive]}><Text style={[s.bankTabText,presetBank==='factory'&&s.bankTabTextActive]}>FACTORY <Text style={s.bankCount}>50</Text></Text></Pressable><Pressable onPress={()=>{setPresetBank('user');}} style={[s.bankTab,presetBank==='user'&&s.bankTabActive]}><Text style={[s.bankTabText,presetBank==='user'&&s.bankTabTextActive]}>PRESET <Text style={s.bankCount}>50</Text></Text></Pressable></View><Text style={s.browserHint}>{presetBank==='factory'?'F01–F50 · FACTORY SLOTS · READ ONLY':'P01–P50 · USER SLOTS · EDITABLE'}</Text>{Array.from({length:50},(_,i)=>({code:`${presetBank==='factory'?'F':'P'}${String(i+1).padStart(2,'0')}`,index:i})).map(item=><Pressable key={item.code} onPress={()=>{selectPreset(presetBank,item.index);setTab('Editor');}} style={[s.presetItem,currentPresetCode===item.code&&s.presetItemActive]}><View style={[s.presetListNo,currentPresetCode===item.code&&s.presetNoActive]}><Text style={{color:C.green,fontWeight:'900'}}>{item.code}</Text></View><View style={{flex:1}}><Text style={s.presetListName}>{presetBank==='factory'?'Factory preset':'User preset'} {item.code}</Text><Text style={s.presetListSub}>{locked?'PREVIEW SLOT · NAME AVAILABLE AFTER DEVICE SYNC':presetBank==='factory'?'FACTORY BANK · READ ONLY':'USER BANK · EDITABLE SLOT'}</Text></View>{currentPresetCode===item.code?<CheckCircle2 size={18} color={C.green}/>:<ChevronRight size={17} color={C.muted}/>}</Pressable>)}</ScrollView>:tab==='Library'?<Tone3000Screen session={sessionRef.current} connection={deviceState}/>:<PocketDeviceScreen session={sessionRef.current} connection={deviceState} onSkip={skipDevice}/>}
+   </ScrollView>:tab==='Presets'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>POCKET MASTER · 100 PRESET SLOTS</Text><Text style={s.pageTitle}>Preset browser</Text><View style={s.bankTabs}><Pressable onPress={()=>{setPresetBank('factory');}} style={[s.bankTab,presetBank==='factory'&&s.bankTabActive]}><Text style={[s.bankTabText,presetBank==='factory'&&s.bankTabTextActive]}>FACTORY <Text style={s.bankCount}>50</Text></Text></Pressable><Pressable onPress={()=>{setPresetBank('user');}} style={[s.bankTab,presetBank==='user'&&s.bankTabActive]}><Text style={[s.bankTabText,presetBank==='user'&&s.bankTabTextActive]}>PRESET <Text style={s.bankCount}>50</Text></Text></Pressable></View><Text style={s.browserHint}>{presetBank==='factory'?'F01–F50 · FACTORY SLOTS · READ ONLY':'P01–P50 · USER SLOTS · EDITABLE'}</Text>{Array.from({length:50},(_,i)=>({code:`${presetBank==='factory'?'F':'P'}${String(i+1).padStart(2,'0')}`,index:i})).map(item=><Pressable key={item.code} onPress={()=>{selectPreset(presetBank,item.index);setTab('Editor');}} style={[s.presetItem,currentPresetCode===item.code&&s.presetItemActive]}><View style={[s.presetListNo,currentPresetCode===item.code&&s.presetNoActive]}><Text style={{color:C.green,fontWeight:'900'}}>{item.code}</Text></View><View style={{flex:1}}><Text style={s.presetListName}>{presetNames[item.code]||(presetBank==='factory'?'Factory preset':'User preset')+' '+item.code}</Text><Text style={s.presetListSub}>{presetNames[item.code]?'NAME SYNCED FROM DEVICE':locked?'PREVIEW SLOT · NAME AVAILABLE AFTER DEVICE SYNC':presetBank==='factory'?'FACTORY BANK · READ ONLY':'USER BANK · EDITABLE SLOT'}</Text></View>{currentPresetCode===item.code?<CheckCircle2 size={18} color={C.green}/>:<ChevronRight size={17} color={C.muted}/>}</Pressable>)}</ScrollView>:tab==='Library'?<Tone3000Screen session={sessionRef.current} connection={deviceState}/>:<PocketDeviceScreen session={sessionRef.current} connection={deviceState} onSkip={skipDevice}/>}
    <View style={s.tabBar}>{tabs.map(t=>{const TabIcon=t[1];return <Pressable key={t[0]} onPress={()=>setTab(t[0])} style={s.tab}><TabIcon size={19} color={tab===t[0]?C.green:C.muted} strokeWidth={2}/><Text style={[s.tabLabel,tab===t[0]&&s.tabActive]}>{t[0].toUpperCase()}</Text>{tab===t[0]&&<View style={s.tabIndicator}/>}</Pressable>;})}</View>
    <Modal visible={addOpen} transparent animationType="slide" onRequestClose={()=>setAddOpen(false)}><View style={s.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setAddOpen(false)}/><View style={s.sheet}><View style={s.sheetHandle}/><View style={s.sheetHead}><View><Text style={s.sheetTitle}>Change {selected?.module||'module'} model</Text><Text style={s.sheetSub}>Choose a model for this hardware block</Text></View><Pressable onPress={()=>setAddOpen(false)}><X size={20} color={C.muted}/></Pressable></View><ScrollView style={{maxHeight:380}}>{addable.map(e=><Pressable key={e.id} onPress={()=>add(e)} style={s.option}><View style={[s.optionIcon,{backgroundColor:e.color+'20'}]}><e.icon size={19} color={e.color} strokeWidth={2.1}/></View><View style={{flex:1}}><Text style={s.optionName}>{e.name}</Text><Text style={s.optionType}>MODEL · {selected?.module}</Text></View><Plus size={17} color={C.green}/></Pressable>)}</ScrollView></View></View></Modal>
   </>}
