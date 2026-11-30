@@ -289,6 +289,21 @@ export class PocketMasterSession {
         expectedCount: this.transport === 'ble' ? 5 : 1,
       },
     );
+
+    // PocketEdit receives five independent BLE dump packets. USB returns one
+    // large reassembled dump, which PocketEdit splits into the same five
+    // logical packets before decoding effect signatures and parameter offsets.
+    if (this.transport === 'usb' && frames.length === 1 && frames[0].length > 1622) {
+      const dump = frames[0];
+      const header = '8080F00706000100000000';
+      return [
+        header + dump.slice(22, 422) + 'F7',
+        header + dump.slice(422, 822) + 'F7',
+        header + dump.slice(822, 1222) + 'F7',
+        header + dump.slice(1222, 1622) + 'F7',
+        header + dump.slice(1622),
+      ];
+    }
     return frames;
   }
 
