@@ -122,6 +122,28 @@ function EffectBlock({item,index,selected,onSelect,onToggle,onMove,gridWidthRef,
  </View>;
 }
 
+function Param({parameter,value,color,onChange,disabled=false}){
+ const type=parameter?.widgetType??0;
+ const [trackWidth,setTrackWidth]=useState(1);
+ const min=Number.isFinite(parameter?.min)?parameter.min:(type===3?-50:0);
+ const max=Number.isFinite(parameter?.max)?parameter.max:100;
+ const step=Number.isFinite(parameter?.step)&&parameter.step>0?parameter.step:1;
+ const label=parameter?.name||'Parameter';
+ const unit=parameter?.unit||'';
+ const numericValue=Number.isFinite(Number(value))?Number(value):min;
+ const display=Number.isInteger(numericValue)?String(numericValue):numericValue.toFixed(1);
+ if(type===1){
+  const enabled=numericValue!==0;
+  return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{enabled?'ON':'OFF'}</Text></View><Pressable disabled={disabled} onPress={()=>onChange(enabled?0:1)} style={[s.paramToggle,enabled&&s.paramToggleOn]}><Text style={[s.paramToggleText,enabled&&{color:C.green}]}>{enabled?'ENABLED':'DISABLED'}</Text><View style={[s.toggle,s.paramToggleSwitch,{backgroundColor:enabled?C.green:C.line}]}><View style={[s.toggleDot,enabled&&{alignSelf:'flex-end'}]}/></View></Pressable></View>;
+ }
+ if(type===2){
+  const options=parameter.options||[];
+  return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{options[numericValue]??String(value)}</Text></View><View style={s.paramChoiceRow}>{options.map((option,index)=><Pressable key={String(option)} disabled={disabled} onPress={()=>onChange(index)} style={[s.paramChoice,numericValue===index&&s.paramChoiceActive]}><Text style={[s.paramChoiceText,numericValue===index&&s.paramChoiceTextActive]}>{option}</Text></Pressable>)}</View></View>;
+ }
+ const pct=Math.max(0,Math.min(100,(numericValue-min)/(max-min||1)*100));
+ return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{display}{unit?' '+unit:''}</Text></View><View style={s.track} onLayout={event=>setTrackWidth(Math.max(1,event.nativeEvent.layout.width))}><View style={[s.trackFill,{width:pct+'%',backgroundColor:color}]}/><View style={[s.knob,{left:pct+'%',borderColor:color}]}/><Pressable disabled={disabled} style={StyleSheet.absoluteFill} onPress={event=>{const ratio=Math.max(0,Math.min(1,event.nativeEvent.locationX/trackWidth));const raw=min+ratio*(max-min);const stepped=Math.round(raw/step)*step;onChange(Math.max(min,Math.min(max,Number(stepped.toFixed(5)))));}}/></View><View style={s.scale}><Text style={s.scaleText}>{min}</Text><Text style={s.scaleText}>{max}{unit?' '+unit:''}</Text></View></View>;
+}
+
 export default function App(){
  const [deviceState,setDeviceState]=useState({connected:false,transport:null});
  const [tab,setTab]=useState('Editor');
