@@ -33,33 +33,26 @@ const starter=moduleSpecs.map(spec=>{
 const presetData=[...Array.from({length:50},(_,i)=>({code:`F${String(i+1).padStart(2,'0')}`,bank:'factory',name:`Factory preset F${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'})),...Array.from({length:50},(_,i)=>({code:`P${String(i+1).padStart(2,'0')}`,bank:'user',name:`User preset P${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'}))];
 const tabs=[['Presets',Library],['Editor',SlidersHorizontal],['Library',Library],['Device',AudioWaveform]];
 function decodePresetNames(input){
- const frames=Array.isArray(input)?input:[input];
- const decoded=[];
- for(const frameValue of frames){
-  let frame=String(frameValue||'').toUpperCase();
-  if(frame.startsWith('8080F0'))frame=frame.slice(6);
-  else if(frame.startsWith('F0'))frame=frame.slice(2);
-  if(frame.endsWith('F7'))frame=frame.slice(0,-2);
-  for(let offset=0;offset+40<=frame.length;){
-   const block=frame.slice(offset,offset+40);
-   let padding=false,hasChar=false,name='',valid=true;
-   for(let j=0;j<10;j++){
-    const code=block.slice(j*4,j*4+4);
-    if(padding){if(code!=='0000'){valid=false;break;}continue;}
-    if(!Object.prototype.hasOwnProperty.call(characterMap,code)){valid=false;break;}
-    const character=characterMap[code];
-    if(character==null){padding=true;continue;}
-    hasChar=true;name+=character;
-   }
-   if(valid&&hasChar){decoded.push(name);offset+=40;}
-   else offset+=4;
-  }
- }
+ const frameValue=Array.isArray(input)?input[0]:input;
+ let frame=String(frameValue||'').toUpperCase();
+ if(frame.startsWith('8080F0'))frame=frame.slice(6);
+ else if(frame.startsWith('F0'))frame=frame.slice(2);
+ if(frame.endsWith('F7'))frame=frame.slice(0,-2);
  const names={};
- decoded.slice(0,100).forEach((name,i)=>{
-  const code=(i<50?'P':'F')+String(i%50+1).padStart(2,'0');
-  names[code]=name;
- });
+ for(let index=0;index<100;index++){
+  const start=(20+40*index)*2,block=frame.slice(start,start+40);
+  if(block.length!==40)continue;
+  let padding=false,hasChar=false,name='',valid=true;
+  for(let j=0;j<10;j++){
+   const code=block.slice(j*4,j*4+4);
+   if(padding){if(code!=='0000'){valid=false;break;}continue;}
+   if(!Object.prototype.hasOwnProperty.call(characterMap,code)){valid=false;break;}
+   const character=characterMap[code];
+   if(character==null){padding=true;continue;}
+   hasChar=true;name+=character;
+  }
+  if(valid&&hasChar){const code=(index<50?'P':'F')+String(index%50+1).padStart(2,'0');names[code]=name;}
+ }
  return names;
 }
 function decodePresetStructure(hex){
