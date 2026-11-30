@@ -168,7 +168,7 @@ export default function Tone3000Screen({session,connection={}}){
        <Text style={s.muted}>{model.architecture_version||model.architecture||model.format||'Model file'}{model.license?' · '+model.license:''}</Text>
       </View>
       <Pressable onPress={()=>download(tone,model)} disabled={Boolean(busy)} style={s.downloadButton}>
-       {downloading?<ActivityIndicator color="#10150B" size="small"/>:<Text style={s.downloadText}>↓</Text>}
+       {downloading?<ActivityIndicator color="#10150B" size="small"/>:<Download size={16} color="#10150B" strokeWidth={2.4}/>}
       </Pressable>
      </View>;
     })}
