@@ -32,8 +32,8 @@ function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove}){
  if(!pan.current) pan.current=PanResponder.create({
   onStartShouldSetPanResponder:()=>false,
   onMoveShouldSetPanResponderCapture:(_,g)=>Date.now()-touchAt.current>260&&Math.abs(g.dx)>7&&Math.abs(g.dx)>Math.abs(g.dy),
-  onPanResponderRelease:(_,g)=>{const current=latest.current,shift=Math.round(g.dx/148);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));dragging.current=false;},
-  onPanResponderTerminate:()=>{dragging.current=false;}
+  onPanResponderRelease:(_,g)=>{const current=latest.current,shift=Math.round(g.dx/148);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
+  onPanResponderTerminate:()=>{}
  });
  return <View {...pan.current.panHandlers} onTouchStart={()=>{touchAt.current=Date.now();}} style={[s.blockOuter,selected&&s.blockSelected]}>
   <Pressable onPress={()=>onSelect(item.id)} style={s.block}>
