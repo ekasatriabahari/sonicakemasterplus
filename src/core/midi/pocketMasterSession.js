@@ -296,13 +296,22 @@ export class PocketMasterSession {
     if (this.transport === 'usb' && frames.length === 1 && frames[0].length > 1622) {
       const dump = frames[0];
       const header = '8080F00706000100000000';
-      return [
+      const packets = [
         header + dump.slice(22, 422) + 'F7',
         header + dump.slice(422, 822) + 'F7',
         header + dump.slice(822, 1222) + 'F7',
         header + dump.slice(1222, 1622) + 'F7',
         header + dump.slice(1622),
       ];
+      if (packets.some(packet => packet.length < 30 || !packet.endsWith('F7'))) {
+        throw new Error('USB preset dump is incomplete or malformed');
+      }
+      return packets;
+    }
+
+    const expected = this.transport === 'ble' ? 5 : 1;
+    if (frames.length !== expected) {
+      throw new Error(`Preset dump incomplete: received ${frames.length}/${expected} packets`);
     }
     return frames;
   }
