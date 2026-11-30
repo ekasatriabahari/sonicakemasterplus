@@ -4,8 +4,8 @@ import {decodePresetState, decodePresetNames, decodeUserNames, encodePresetName,
 describe('Pocket Master reference catalog', () => {
   test('loads known module and effect definitions', () => {
     expect(getModuleName(3)).toBe('AMP');
-    expect(getEffectDefinition(305).name).toBe('Brit 800');
-    expect(getEffectParameters(305).length).toBeGreaterThan(0);
+    expect(getEffectDefinition(308).name).toBe('Brit 800');
+    expect(getEffectParameters(308).length).toBeGreaterThan(0);
     expect(getEffectChoices(3).some(effect => effect.id === 305)).toBe(true);
   });
 
