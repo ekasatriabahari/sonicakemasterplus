@@ -1,5 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import RNFS from 'react-native-fs';
+import {buildIrUploadFrames} from '../../core/ir/irUpload';
 import {disconnectTone3000, getTone3000Connection, handleTone3000Redirect, startTone3000Login} from './Tone3000Auth';
 import {downloadTone3000Model, getLatestTone3000, getTone3000Library, getTone3000Models, searchTone3000} from './Tone3000Library';
 
@@ -15,7 +17,21 @@ const listFrom=response=>{
 const labelFor=tone=>tone?.title||tone?.name||tone?.slug||('Tone '+tone?.id);
 const formatFor=tone=>String(tone?.format||tone?.type||'').toUpperCase();
 
-export default function Tone3000Screen(){
+function decodeBase64(value) {
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+ const lookup=new Map(Array.from(alphabet,(char,index)=>[char,index]));
+ const output=[];
+ let buffer=0,bits=0;
+ for(const char of String(value).replace(/[^A-Za-z0-9+/]/g,'')){
+  const digit=lookup.get(char);
+  if(digit===undefined)continue;
+  buffer=(buffer<<6)|digit;bits+=6;
+  if(bits>=8){bits-=8;output.push((buffer>>bits)&0xff);}
+ }
+ return Uint8Array.from(output);
+}
+
+export default function Tone3000Screen({session,connection={}}){
  const [connected,setConnected]=useState(false);
  const [query,setQuery]=useState('');
  const [format,setFormat]=useState('NAM');
@@ -25,6 +41,8 @@ export default function Tone3000Screen(){
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState('');
  const [error,setError]=useState('');
+ const [irSlot,setIrSlot]=useState(0);
+ const [uploadProgress,setUploadProgress]=useState(null);
 
  const refresh=useCallback(async()=>{
   try{const state=await getTone3000Connection();setConnected(state.connected);setLibrary(await getTone3000Library());}
@@ -144,10 +162,36 @@ export default function Tone3000Screen(){
   })}
   <View style={s.libraryPanel}>
    <Text style={s.section}>LOCAL DOWNLOADS · {library.length}</Text>
-   {library.length===0?<Text style={s.muted}>Belum ada file TONE3000 yang diunduh.</Text>:library.slice(0,20).map(item=><View key={item.id} style={s.libraryRow}>
-    <View style={{flex:1}}><Text style={s.modelName}>{item.name}</Text><Text style={s.muted}>{item.type} · {item.license||'License not supplied'} · {item.creator||'Unknown creator'}</Text></View>
-    <Text style={s.fileTag}>.{item.extension}</Text>
-   </View>)}
+   {library.length===0?<Text style={s.muted}>Belum ada file TONE3000 yang diunduh.</Text>:library.slice(0,30).map(item=>{
+    const isIr=item.type==='IR'||(item.extension==='wav'&&String(item.format||'').toLowerCase()==='ir');
+    const isNam=item.extension==='nam'||item.type==='NAM';
+    return <View key={item.id} style={s.libraryRow}>
+     <View style={{flex:1}}><Text style={s.modelName}>{item.name}</Text><Text style={s.muted}>{item.type} · {item.license||'License not supplied'} · {item.creator||'Unknown creator'}</Text></View>
+     <Text style={s.fileTag}>.{item.extension}</Text>
+     {isIr&&<Pressable disabled={!connection.connected||Boolean(busy)} onPress={async()=>{
+      setBusy('ir-'+item.id);setError('');setUploadProgress(0);
+      try{
+       const base64=await RNFS.readFile(item.path,'base64');
+       const wavBytes=decodeBase64(base64);
+       const name=String(item.name||'Tone3000 IR').replace(/\.[^.]+$/,'').slice(0,10);
+       const chunks=buildIrUploadFrames({slot:irSlot,name,wavBytes});
+       const result=await session.uploadChunks({chunks,context:'ir',commitSignature:'0102010B0004',onProgress:(sent,total)=>setUploadProgress(sent/total)});
+       if(result==='committed')Alert.alert('IR uploaded',name+' berhasil disimpan ke User IR '+(irSlot+1)+'.');
+       else if(result==='noAck')setError('IR upload gagal: perangkat tidak mengirim ACK. Coba ulangi.');
+       else setError('Semua chunk diterima, tetapi flash commit tidak dikonfirmasi. Power-cycle Pocket Master sebelum mencoba lagi.');
+      }catch(e){setError(e.message||'IR upload gagal.');}
+      finally{setBusy('');setUploadProgress(null);await refresh();}
+     }} style={[s.miniButton,(!connection.connected||Boolean(busy))&&{opacity:0.4}]}>
+      <Text style={s.miniButtonText}>{busy==='ir-'+item.id?'UPLOADING…':'UPLOAD'}</Text>
+     </Pressable>}
+     {isNam&&<Text style={s.fileTag}>NAM SAVED</Text>}
+    </View>;
+   })}
+   <Text style={s.muted}>IR WAV dapat dikirim ke salah satu dari 5 slot setelah terhubung ke Pocket Master. NAM tersimpan lokal; konversi NAM ke profil perangkat belum tersedia pada build ini.</Text>
+   <Text style={s.section}>TARGET USER IR SLOT</Text>
+   <View style={s.formats}>{[0,1,2,3,4].map(slot=><Pressable key={slot} onPress={()=>setIrSlot(slot)} style={[s.format,irSlot===slot&&s.formatActive]}><Text style={[s.formatText,irSlot===slot&&{color:C.green}]}>{slot+1}</Text></Pressable>)}</View>
+   {uploadProgress!==null&&<View style={s.progressTrack}><View style={[s.progressFill,{width:(uploadProgress*100)+'%'}]}/></View>}
+   {!connection.connected&&<Text style={s.hint}>Hubungkan Pocket Master dari tab Device untuk mengaktifkan transfer IR.</Text>}
   </View>
   <Text style={s.footnote}>NAM disimpan sebagai file model untuk tahap validasi/konversi berikutnya. IR WAV perlu validasi dan konversi ke format slot Pocket Master sebelum transfer ke perangkat.</Text>
  </ScrollView>;
@@ -172,5 +216,5 @@ const s=StyleSheet.create({
  outlineButton:{borderWidth:1,borderColor:C.line,borderRadius:8,padding:9,alignItems:'center',minHeight:34},outlineText:{fontSize:9,fontWeight:'900',color:C.green,letterSpacing:0.8},
  modelRow:{flexDirection:'row',alignItems:'center',gap:10,paddingTop:10,borderTopWidth:1,borderTopColor:C.line},modelName:{fontSize:11,fontWeight:'700',color:C.text},downloadButton:{width:34,height:34,borderRadius:8,backgroundColor:C.green,alignItems:'center',justifyContent:'center'},downloadText:{fontSize:20,fontWeight:'900',color:'#10150B'},
  libraryPanel:{padding:14,backgroundColor:C.panel,borderRadius:13,borderWidth:1,borderColor:C.line,gap:10},libraryRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:7,borderTopWidth:1,borderTopColor:C.line},fileTag:{fontSize:10,fontWeight:'900',color:C.green},
- footnote:{fontSize:9,color:C.muted,lineHeight:14}
+ footnote:{fontSize:9,color:C.muted,lineHeight:14},miniButton:{paddingHorizontal:9,paddingVertical:7,borderRadius:7,backgroundColor:C.green},miniButtonText:{fontSize:8,fontWeight:'900',color:'#10150B'},progressTrack:{height:5,backgroundColor:C.line,borderRadius:4,overflow:'hidden'},progressFill:{height:5,backgroundColor:C.green}
 });
