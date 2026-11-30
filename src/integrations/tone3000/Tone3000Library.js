@@ -83,6 +83,7 @@ export async function downloadTone3000Model(model, tone) {
     path: destination,
     extension,
     type: isNam ? 'NAM' : (format === 'ir' ? 'IR' : 'WAV'),
+    format,
     compatibility: isNam ? 'NAM_NEEDS_CONVERSION' : 'IR_NEEDS_VALIDATION',
     size: Number(stat.size) || 0,
     source: 'TONE3000',
