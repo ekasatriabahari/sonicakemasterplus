@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import RNFS from 'react-native-fs';
 import {buildIrUploadFrames} from '../../core/ir/irUpload';
+import {decodeUserNames} from '../../data/presetCodec';
 import {disconnectTone3000, getTone3000Connection, handleTone3000Redirect, startTone3000Login} from './Tone3000Auth';
 import {downloadTone3000Model, getLatestTone3000, getTone3000Library, getTone3000Models, searchTone3000} from './Tone3000Library';
 
@@ -43,6 +44,8 @@ export default function Tone3000Screen({session,connection={}}){
  const [error,setError]=useState('');
  const [irSlot,setIrSlot]=useState(0);
  const [uploadProgress,setUploadProgress]=useState(null);
+ const [irSlotNames,setIrSlotNames]=useState([]);
+ const [namSlotNames,setNamSlotNames]=useState([]);
 
  const refresh=useCallback(async()=>{
   try{const state=await getTone3000Connection();setConnected(state.connected);setLibrary(await getTone3000Library());}
@@ -60,6 +63,17 @@ export default function Tone3000Screen({session,connection={}}){
   const subscription=Linking.addEventListener('url',event=>receive(event.url));
   return ()=>subscription.remove();
  },[refresh]);
+
+ useEffect(()=>{
+  if(!connection.connected||!session)return;
+  let active=true;
+  Promise.all([session.requestUserNames('ir'),session.requestUserNames('clone')]).then(([ir,nam])=>{
+   if(!active)return;
+   if(ir)setIrSlotNames(decodeUserNames(ir,'User IR'));
+   if(nam)setNamSlotNames(decodeUserNames(nam,'User Profile'));
+  }).catch(()=>{});
+  return ()=>{active=false;};
+ },[connection.connected,session]);
 
  const connect=async()=>{
   setBusy('connect');setError('');
@@ -187,9 +201,9 @@ export default function Tone3000Screen({session,connection={}}){
      {isNam&&<Text style={s.fileTag}>NAM SAVED</Text>}
     </View>;
    })}
-   <Text style={s.muted}>IR WAV dapat dikirim ke salah satu dari 5 slot setelah terhubung ke Pocket Master. NAM tersimpan lokal; konversi NAM ke profil perangkat belum tersedia pada build ini.</Text>
+   <Text style={s.muted}>IR WAV dapat dikirim ke salah satu dari 5 slot. NAM tersimpan lokal; konversi NAM ke profil perangkat belum tersedia pada build ini.</Text><Text style={s.section}>USER NAM PROFILE SLOTS</Text>{[0,1,2,3,4].map(slot=><Text key={slot} style={s.slotRow}>{'PROFILE '+(slot+1)+' · '+(namSlotNames[slot]||'User Profile '+(slot+1))}</Text>)}
    <Text style={s.section}>TARGET USER IR SLOT</Text>
-   <View style={s.formats}>{[0,1,2,3,4].map(slot=><Pressable key={slot} onPress={()=>setIrSlot(slot)} style={[s.format,irSlot===slot&&s.formatActive]}><Text style={[s.formatText,irSlot===slot&&{color:C.green}]}>{slot+1}</Text></Pressable>)}</View>
+   <View style={s.formats}>{[0,1,2,3,4].map(slot=><Pressable key={slot} onPress={()=>setIrSlot(slot)} style={[s.format,irSlot===slot&&s.formatActive]}><Text style={[s.formatText,irSlot===slot&&{color:C.green}]}>{slot+1}</Text><Text style={s.slotName}>{irSlotNames[slot]||'User IR '+(slot+1)}</Text></Pressable>)}</View>
    {uploadProgress!==null&&<View style={s.progressTrack}><View style={[s.progressFill,{width:(uploadProgress*100)+'%'}]}/></View>}
    {!connection.connected&&<Text style={s.hint}>Hubungkan Pocket Master dari tab Device untuk mengaktifkan transfer IR.</Text>}
   </View>
@@ -216,5 +230,5 @@ const s=StyleSheet.create({
  outlineButton:{borderWidth:1,borderColor:C.line,borderRadius:8,padding:9,alignItems:'center',minHeight:34},outlineText:{fontSize:9,fontWeight:'900',color:C.green,letterSpacing:0.8},
  modelRow:{flexDirection:'row',alignItems:'center',gap:10,paddingTop:10,borderTopWidth:1,borderTopColor:C.line},modelName:{fontSize:11,fontWeight:'700',color:C.text},downloadButton:{width:34,height:34,borderRadius:8,backgroundColor:C.green,alignItems:'center',justifyContent:'center'},downloadText:{fontSize:20,fontWeight:'900',color:'#10150B'},
  libraryPanel:{padding:14,backgroundColor:C.panel,borderRadius:13,borderWidth:1,borderColor:C.line,gap:10},libraryRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:7,borderTopWidth:1,borderTopColor:C.line},fileTag:{fontSize:10,fontWeight:'900',color:C.green},
- footnote:{fontSize:9,color:C.muted,lineHeight:14},miniButton:{paddingHorizontal:9,paddingVertical:7,borderRadius:7,backgroundColor:C.green},miniButtonText:{fontSize:8,fontWeight:'900',color:'#10150B'},progressTrack:{height:5,backgroundColor:C.line,borderRadius:4,overflow:'hidden'},progressFill:{height:5,backgroundColor:C.green}
+ footnote:{fontSize:9,color:C.muted,lineHeight:14},miniButton:{paddingHorizontal:9,paddingVertical:7,borderRadius:7,backgroundColor:C.green},miniButtonText:{fontSize:8,fontWeight:'900',color:'#10150B'},progressTrack:{height:5,backgroundColor:C.line,borderRadius:4,overflow:'hidden'},progressFill:{height:5,backgroundColor:C.green},slotName:{fontSize:8,color:C.muted,marginTop:4},slotRow:{fontSize:10,color:C.muted,paddingVertical:5,borderTopWidth:1,borderTopColor:C.line}
 });
