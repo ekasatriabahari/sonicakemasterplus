@@ -72,7 +72,7 @@ function decodePresetStructure(hex){
    const id=parseInt(chainData[i],16);
    if(Number.isInteger(id)&&moduleSpecs.some(spec=>spec.moduleId===id)&&chainData[i+1]==='00'&&!seen.has(id)){ids.push(id);seen.add(id);i++;}
   }
-  if(!seen.has(0))ids.unshift(0);
+  if(!seen.has(0)){ids.unshift(0);seen.add(0);}
   moduleSpecs.forEach(spec=>{if(!seen.has(spec.moduleId))ids.push(spec.moduleId);});
   return {chainOrder:ids.map(id=>moduleSpecs.find(spec=>spec.moduleId===id).module),moduleStates};
  }catch{return fallback;}
@@ -122,7 +122,7 @@ export default function App(){
  const [hasSkipped,setHasSkipped]=useState(false);
  const locked=!deviceState.connected;
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const loadPresetNames=async()=>{for(let attempt=0;attempt<3;attempt++){const dump=await sessionRef.current.requestPresetNames(4000);if(dump){const names=decodePresetNames(dump);if(Object.keys(names).length){setPresetNames(names);return;}}}};loadPresetNames().catch(()=>{});}},onMessage:message=>{if(message.type==='DATA'&&message.hex?.substring(22,30)==='01020401')setEffects(effectsFromPresetDump(message.hex));}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const loadPresetNames=async()=>{for(let attempt=0;attempt<3;attempt++){const dump=await sessionRef.current.requestPresetNames(4000);if(dump){const names=decodePresetNames(dump);if(Object.keys(names).length){setPresetNames(names);return;}}}};loadPresetNames().catch(()=>{});}},onMessage:message=>{if(message.type==='PRESET_MODIFIED')setDirty(true);if(message.type==='PRESET_SAVED')setDirty(false);if(message.type==='DATA'&&message.hex?.substring(24,30)==='020403'){const slotIndex=parseInt(message.hex.slice(30,32),16)*16+parseInt(message.hex.slice(32,34),16);if(slotIndex<100){setPresetBank(slotIndex<50?'user':'factory');setPresetIndex(slotIndex%50);setDirty(false);sessionRef.current.requestPresetState().catch(()=>{});}}if(message.type==='DATA'&&message.hex?.substring(22,30)==='01020401')setEffects(effectsFromPresetDump(message.hex));}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[presetNames,setPresetNames]=useState({}),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
