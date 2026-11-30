@@ -112,9 +112,9 @@ export function getSavePresetFrame(slot, name) {
   return `8080F0${expandByte(crc)}${payload.toUpperCase()}F7`;
 }
 
-async function sendAcked(session, frame, label) {
+async function sendAcked(session, frame, label, timeoutMs = 1200) {
   if (!session?.connected) throw new Error('Pocket Master is not connected');
-  const ack = await session.sendAndWaitForAck(frame, 1200);
+  const ack = await session.sendAndWaitForAck(frame, timeoutMs);
   if (!ack) throw new Error(`Pocket Master did not ACK ${label}`);
   return true;
 }
@@ -134,7 +134,7 @@ export const PocketMasterCommands = {
   selectPreset: (session, presetId, bank = 'user') =>
     sendAcked(session, getPresetSelectFrame(presetId, bank), `preset ${presetId}`),
   savePreset: (session, slot, name) =>
-    sendAcked(session, getSavePresetFrame(slot, name), `save preset P${String(slot).padStart(2, '0')}`),
+    sendAcked(session, getSavePresetFrame(slot, name), `save preset P${String(slot).padStart(2, '0')}`, 3000),
   setGlobalValue: (session, name, value) =>
     sendAcked(session, getGlobalValueFrame(name, value), `global setting ${name}`),
 };
