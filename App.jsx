@@ -113,6 +113,7 @@ function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragM
 }
 function Param({parameter,value,color,onChange,disabled=false}){
  const type=parameter?.widgetType??0;
+ const [trackWidth,setTrackWidth]=useState(1);
  const min=Number.isFinite(parameter?.min)?parameter.min:(type===3?-50:0);
  const max=Number.isFinite(parameter?.max)?parameter.max:100;
  const step=Number.isFinite(parameter?.step)&&parameter.step>0?parameter.step:1;
@@ -128,7 +129,7 @@ function Param({parameter,value,color,onChange,disabled=false}){
   return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{options[Number(value)]??String(value)}</Text></View><View style={s.paramChoiceRow}>{options.map((option,index)=><Pressable key={String(option)} disabled={disabled} onPress={()=>onChange(index)} style={[s.paramChoice,Number(value)===index&&s.paramChoiceActive]}><Text style={[s.paramChoiceText,Number(value)===index&&s.paramChoiceTextActive]}>{option}</Text></Pressable>)}</View></View>;
  }
  const pct=Math.max(0,Math.min(100,(Number(value)-min)/(max-min||1)*100));
- return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{display}{unit?' '+unit:''}</Text></View><View style={s.track}><View style={[s.trackFill,{width:pct+'%',backgroundColor:color}]}/><View style={[s.knob,{left:pct+'%',borderColor:color}]}/><Pressable disabled={disabled} style={StyleSheet.absoluteFill} onPress={()=>onChange(Math.max(min,Math.min(max,Math.round((min+(max-min)*0.5)/step)*step)))}/></View><View style={s.scale}><Text style={s.scaleText}>{min}</Text><Text style={s.scaleText}>{max}{unit?' '+unit:''}</Text></View></View>;
+ return <View style={[s.param,disabled&&{opacity:0.35}]}><View style={s.paramHead}><Text style={s.paramLabel}>{label}</Text><Text style={[s.paramValue,{color}]}>{display}{unit?' '+unit:''}</Text></View><View style={s.track} onLayout={event=>setTrackWidth(Math.max(1,event.nativeEvent.layout.width))}><View style={[s.trackFill,{width:pct+'%',backgroundColor:color}]}/><View style={[s.knob,{left:pct+'%',borderColor:color}]}/><Pressable disabled={disabled} style={StyleSheet.absoluteFill} onPress={event=>{const ratio=Math.max(0,Math.min(1,event.nativeEvent.locationX/trackWidth));const raw=min+ratio*(max-min);onChange(Math.max(min,Math.min(max,Math.round(raw/step)*step)));}}/></View><View style={s.scale}><Text style={s.scaleText}>{min}</Text><Text style={s.scaleText}>{max}{unit?' '+unit:''}</Text></View></View>;
 }
 
 export default function App(){
