@@ -1,60 +1,58 @@
 # Sonicake Master+
 
-React Native (JavaScript) companion editor for the Sonicake Pocket Master.
+React Native (JavaScript) Android companion editor for Sonicake Pocket Master.
 
-## Current UI foundation
+## Implemented foundations
 
-- Dark studio interface with preset browser and preset switching preview.
-- Horizontal effect chain with selectable blocks, bypass toggles, and long-press drag reordering.
-- Effect parameter panel and categorized Add Effect sheet.
-- Device, IR/NAM library, and Tone3000 entry screens.
+- Nine fixed Pocket Master signal-chain modules (NR, FX1, DRV, AMP, IR, EQ, FX2, DLY, RVB); algorithm selection is scoped to the selected module.
+- Imported effect definitions, command templates, model capabilities, parameter tables, and preset/name reference maps from the MIT-licensed SonicMaster project.
+- SysEx framing, nibble/CRC helpers, inbound classification, multi-packet reassembly, and serialized ACK transaction queue.
+- Android native USB-MIDI and BLE-MIDI bridge using Android `MidiManager`, including USB enumeration, BLE scanning, connection state, SysEx send, and complete SysEx receive events.
+- TONE3000 OAuth 2.0 Authorization Code + PKCE flow, encrypted Android Keystore token storage, refresh-token handling, catalog search, model listing, and user-triggered NAM/WAV download.
+- Local TONE3000 download index with source, creator, license, tone/model IDs, architecture, and local file path metadata.
+- Windows release APK Gradle script: `npm run android:release`.
 
-## Pocket Master reference data (implemented)\n\n- Imported original command frames, effect definitions, model capabilities, parameter lookup tables, module map, and character map from SonicMaster.\n- Effect catalogue adapters resolve the actual effect IDs available in each Pocket Master module.\n- Preset-state, selected-effect, parameter, preset-name, and five-slot user-name decoders are ported to JavaScript.\n\n## Protocol foundation (implemented)
+## TONE3000 setup
 
-- Strict hex/byte conversion and Sonicake nibble expansion/collapse.
-- CRC-8/SMBUS and CRC-16/MODBUS primitives.
-- USB vs BLE SysEx frame adaptation.
-- BLE notification normalization to F0-led SysEx.
-- Inbound ACK / preset modified / preset saved / terminator classification.
-- Multi-packet SysEx response reassembly.
-- Standard nibble-expanded SysEx write-frame and preset-field frame builders.
-- Serialized ACK transaction queue to prevent concurrent commands consuming each other's ACK.
+1. Create an application in your TONE3000 developer settings.
+2. Copy its **publishable** `t3k_pub_...` key into `src/integrations/tone3000/config.js`.
+3. Register this exact redirect URI in the TONE3000 application:
 
-> Protocol functions are ported against the open-source SonicMaster reference. The transport is not connected to a physical Pocket Master yet; captured-frame parity and hardware behavior must be verified before enabling device writes.
+   `sonicakemasterplus://tone3000/oauth/callback`
 
-## Tech stack
+4. Never put a `t3k_cs_...` secret key in the Android app.
 
-- React Native 0.88
-- JavaScript
-- Android first
-- Kotlin native USB-MIDI and BLE-MIDI bridge planned
-- Rust/JNI NAM conversion planned
+TONE3000 downloads are explicit user actions. NAM files are stored in the local library for subsequent validation/conversion. IR WAV files are stored as candidates and must pass Pocket Master format validation/conversion before upload.
 
-## Run locally
+## Android release APK (Windows)
 
-Requirements: Node.js >= 22.11, JDK 17, Android Studio and Android SDK configured.
+Requirements:
+- Node.js >= 22.11
+- JDK 17
+- Android SDK / build-tools installed
+- Android SDK environment configured
 
-```bash
+From the project root:
+
+```powershell
 npm install
-npm start
+npm run android:release
 ```
 
-In another terminal:
+APK output:
 
-```bash
-npm run android
-```
+`android/app/build/outputs/apk/release/app-release.apk`
 
-## Next implementation phases
+This project currently uses the repository's debug keystore as a local release-signing fallback so an installable APK can be generated without creating a keystore during development. This is suitable for local sideload testing only, **not Play Store distribution**. For distribution, configure a private upload keystore via `MYAPP_UPLOAD_STORE_FILE`, `MYAPP_UPLOAD_KEY_ALIAS`, `MYAPP_UPLOAD_STORE_PASSWORD`, and `MYAPP_UPLOAD_KEY_PASSWORD` in your local Gradle properties; never commit the keystore or passwords.
 
-1. Kotlin Android MIDI transport: USB device enumeration, BLE MIDI scan/connect, packet events.
-2. Device session service: serialized request/response, session initialization, live preset state.
-3. Port preset/effect definitions and command tables from SonicMaster.
-4. Bind the editor UI to live device state and persist preset drafts.
-5. IR upload with ACK retry and flash-commit verification.
-6. NAM validation/conversion and user-profile upload.
-7. Tone3000 OAuth/API integration and local file library.
+Android Developer Options are not required to build the release APK. USB debugging is not required for Gradle APK generation.
 
-## Source reference and license
+## Important verification status
 
-The original [SonicMaster](https://github.com/Skyggedans/SonicMaster) project is used as a protocol and behavior reference. Its MIT license is included in this repository. Copyright notice: Andrii Klaptsov, 2026. Third-party dependency and asset licenses will be reviewed separately.
+No Android Gradle build, JavaScript test suite, CI workflow, or physical Pocket Master test has been run from this repository-editing session. The native bridge and Tone3000 flow therefore need a local release build and device validation before being considered production-ready.
+
+The current editor's preset data and parameter interactions remain a UI preview; device read/write synchronization, preset save/rename, IR slot transfer, NAM-to-CLO conversion/upload, and footswitch/global-setting command binding are not yet complete. The protocol reference data is imported, but device writes remain intentionally unbound until captured-frame and hardware parity are verified.
+
+## Source and attribution
+
+The original [SonicMaster](https://github.com/Skyggedans/SonicMaster) project is used as a protocol/data reference. Its MIT license and copyright attribution are retained in this repository. Third-party dependencies retain their respective licenses.
