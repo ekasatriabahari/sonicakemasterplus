@@ -83,10 +83,10 @@ export class PocketMasterSession {
   async initializeDevice() {
     const result = {session: null, preset: null, irNames: null, cloneNames: null, errors: []};
     const steps = [
-      ['session', 'Membuka sesi editor', () => this.enterEditSession()],
-      ['preset', 'Membaca preset aktif', () => this.requestPresetState()],
-      ['irNames', 'Membaca nama IR', () => this.requestUserNames('ir')],
-      ['cloneNames', 'Membaca nama Clone', () => this.requestUserNames('clone')],
+      ['session', 'Membuka sesi editor', () => this.enterEditSession(this.transport === 'ble' ? 3000 : 1800)],
+      ['preset', 'Membaca preset aktif', () => this.requestPresetState(this.transport === 'ble' ? 3000 : 1800)],
+      ['irNames', 'Membaca nama IR', () => this.requestUserNames('ir', this.transport === 'ble' ? 3000 : 1800)],
+      ['cloneNames', 'Membaca nama Clone', () => this.requestUserNames('clone', this.transport === 'ble' ? 3000 : 1800)],
     ];
     this.onState({connected: true, transport: this.transport, state: 'syncing', progress: {current: 0, total: steps.length, label: 'Menyiapkan komunikasi MIDI'}});
     for (let index = 0; index < steps.length; index += 1) {
