@@ -103,6 +103,9 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
             }
           })
         }
+        if (outputPort == null) {
+          throw IllegalStateException("USB MIDI device has no device-to-app output port; two-way MIDI communication is unavailable")
+        }
         state("connected", "usb")
         promise.resolve(true)
       } catch (error: Exception) {
