@@ -50,8 +50,11 @@ export class PocketMasterSession {
     this.messageListeners=new Set();
     this.modifiedPollTimer=null;
     this.modifiedPollPending=false;
+    this.diagnostics={txCount:0,rxEventCount:0,rxSysExCount:0,completeFrameCount:0,lastTxHex:'',lastRxRawHex:'',lastRxHex:'',lastRxTransport:'',lastResponseType:'',lastSyncStep:'',lastSyncResult:'',lastSyncError:''};
     this.messageBus={addListener:callback=>{this.messageListeners.add(callback);return {remove:()=>this.messageListeners.delete(callback)};}};
   }
+
+  publishDiagnostics() { this.onState({diagnostics:{...this.diagnostics}}); }
 
   attach() {
     if(this.listeners.length)return;
@@ -71,9 +74,13 @@ export class PocketMasterSession {
 
   handleData(event) {
     const raw=Uint8Array.from(event.bytes||[]);
+    this.diagnostics.rxEventCount+=1;
+    this.diagnostics.lastRxRawHex=bytesToHex(raw);
+    this.diagnostics.lastRxTransport=event.transport||this.transport||'';
     const start=raw.indexOf(0xf0);
     const end=raw.lastIndexOf(0xf7);
-    if(start<0||end<=start)return;
+    if(start<0||end<=start){this.diagnostics.lastResponseType='INCOMPLETE/NON-SYSEX';this.publishDiagnostics();return;}
+    this.diagnostics.rxSysExCount+=1;
     const packet=raw.slice(start,end+1);
     const transport=event.transport||this.transport;
     let frames=[];
@@ -82,7 +89,7 @@ export class PocketMasterSession {
       // PocketEdit reassembles only the USB WebMIDI transport. BLE notifications
       // are individual protocol packets and are routed by the active sync state.
       const frame=this.reassembler.addPacket(packet);
-      if(!frame)return;
+      if(!frame){this.diagnostics.lastResponseType='USB-FRAGMENT';this.publishDiagnostics();return;}
       frames=[frame];
     } else {
       // Android MidiManager removes BLE-MIDI timestamps on RX and restores them
@@ -92,7 +99,10 @@ export class PocketMasterSession {
 
     for(const hex of frames) {
       const message=classifyInbound(hex);
-      if(message.type==='MALFORMED')continue;
+      if(message.type==='MALFORMED'){this.diagnostics.lastResponseType='MALFORMED';this.publishDiagnostics();continue;}
+      this.diagnostics.completeFrameCount+=1;
+      this.diagnostics.lastRxHex=hex;
+      this.diagnostics.lastResponseType=message.type;
       const routed={...message,frames:[hex],transport};
       const index=selectedIndex(hex);
       if(index!==null)this.lastPresetIndex=index;
@@ -100,6 +110,7 @@ export class PocketMasterSession {
       this.onMessage(routed);
       if(routed.type==='PRESET_MODIFIED'||routed.type==='PRESET_SAVED')this.onPresetChanged(routed);
     }
+    this.publishDiagnostics();
   }
 
   async connectUsb(id) {
@@ -145,15 +156,23 @@ export class PocketMasterSession {
     this.onState({connected:true,transport:this.transport,state:'syncing',progress:{current:0,total:steps.length,label:'Menyiapkan komunikasi MIDI'}});
     for(let index=0;index<steps.length;index+=1) {
       const [key,label,run]=steps[index];
-      this.onState({connected:true,transport:this.transport,state:'syncing',progress:{current:index,total:steps.length,label}});
+      this.diagnostics.lastSyncStep=key;
+      this.diagnostics.lastSyncResult='waiting';
+      this.diagnostics.lastSyncError='';
+      this.onState({connected:true,transport:this.transport,state:'syncing',progress:{current:index,total:steps.length,label},diagnostics:{...this.diagnostics}});
       try {
         result[key]=await run();
+        this.diagnostics.lastSyncResult=Array.isArray(result[key])?(result[key].length?'received '+result[key].length+' frame(s)':'empty'):(result[key]?'received':'empty');
         const empty=Array.isArray(result[key])?!result[key].length:result[key]==null;
-        if(empty)result.errors.push(key+': perangkat tidak mengirim respons yang diharapkan.');
+        if(empty){const errorText=key+': perangkat tidak mengirim respons yang diharapkan.';result.errors.push(errorText);this.diagnostics.lastSyncError=errorText;}
         if(key==='currentPreset'&&result[key])result.currentPresetIndex=result[key].index;
       } catch(error) {
-        result.errors.push(key+': '+(error?.message||'permintaan gagal'));
+        const errorText=key+': '+(error?.message||'permintaan gagal');
+        result.errors.push(errorText);
+        this.diagnostics.lastSyncResult='timeout/error';
+        this.diagnostics.lastSyncError=errorText;
       }
+      this.publishDiagnostics();
     }
 
     this.onState({
@@ -190,7 +209,12 @@ export class PocketMasterSession {
 
   async sendFrame(hex) {
     if(!this.connected)throw new Error('Pocket Master is not connected');
-    return sendMidiBytes(nativeMidiFrameToWire(hex));
+    const wire=nativeMidiFrameToWire(hex);
+    await sendMidiBytes(wire);
+    this.diagnostics.txCount+=1;
+    this.diagnostics.lastTxHex='8080'+bytesToHex(wire);
+    this.publishDiagnostics();
+    return true;
   }
 
   async sendAndWait(frame,selector,timeout=5000) {
