@@ -61,6 +61,8 @@ export function parseWavMono(input) {
   const bytesPerSample = bits / 8;
   const frameSize = bytesPerSample * channels;
   const frameCount = Math.floor(dataSize / frameSize);
+  if (frameCount < 1) throw new Error('WAV contains no audio samples');
+  if (frameCount > 5000000) throw new Error('WAV is too large for safe IR conversion');
   const mono = new Float32Array(frameCount);
   for (let frame = 0; frame < frameCount; frame += 1) {
     let sum = 0;
