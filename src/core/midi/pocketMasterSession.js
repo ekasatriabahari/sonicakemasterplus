@@ -150,6 +150,11 @@ export class PocketMasterSession {
     return response?.hex || null;
   }
 
+  async requestPresetNames(timeoutMs = 4000) {
+    const response = await this.requestDataFrame('8080F0000E00010000000201020400F7', timeoutMs);
+    return response?.hex || null;
+  }
+
   async uploadChunks({chunks, context = 'ir', commitSignature, onProgress, ackTimeoutMs = 1200, ackRetries = 10, commitTimeoutMs = 6000}) {
     if (!Array.isArray(chunks) || chunks.length === 0) throw new Error('Upload contains no SysEx chunks');
     const contextFrame = context === 'clone'
