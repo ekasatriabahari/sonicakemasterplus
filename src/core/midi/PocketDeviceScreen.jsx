@@ -29,7 +29,10 @@ export default function PocketDeviceScreen({session,connection={}}){
  };
  useEffect(()=>{
   refreshUsb();
-  const sub=subscribeBleDevices(device=>setBleDevices(old=>old.some(x=>x.address===device.address)?old.map(x=>x.address===device.address?device:x):[...old,device]));
+  const sub=subscribeBleDevices(device=>{
+   if(!device.isMidi)return;
+   setBleDevices(old=>old.some(x=>x.address===device.address)?old.map(x=>x.address===device.address?device:x):[...old,device]);
+  });
   startScan();
   return()=>{sub.remove();stopBleMidiScan().catch(()=>{});};
  },[]);
