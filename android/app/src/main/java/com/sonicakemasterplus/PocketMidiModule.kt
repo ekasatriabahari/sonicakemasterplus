@@ -12,6 +12,7 @@ import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import java.io.ByteArrayOutputStream
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -30,6 +31,8 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
   private var bleScanner: android.bluetooth.le.BluetoothLeScanner? = null
   private var scanCallback: ScanCallback? = null
   private var listenerCount = 0
+  private val sysexBuffer = ByteArrayOutputStream()
+  private var collectingSysEx = false
 
   override fun getName() = "PocketMidi"
 
@@ -92,14 +95,9 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
         if (info.inputPortCount > 0) inputPort = device.openInputPort(0)
         if (info.outputPortCount > 0) {
           outputPort = device.openOutputPort(0)
-          outputPort?.connect(object : MidiReceiver() {
+                    outputPort?.connect(object : MidiReceiver() {
             override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
-              val bytes = Arguments.createArray()
-              for (index in offset until offset + count) bytes.pushInt(data[index].toInt() and 0xff)
-              val event = Arguments.createMap()
-              event.putArray("bytes", bytes)
-              event.putString("transport", "usb")
-              emit("pocketMidiData", event)
+              emitSysExMessages(data, offset, count, "usb")
             }
           })
         }
@@ -185,14 +183,9 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
           if (opened.info.inputPortCount > 0) inputPort = opened.openInputPort(0)
           if (opened.info.outputPortCount > 0) {
             outputPort = opened.openOutputPort(0)
-            outputPort?.connect(object : MidiReceiver() {
+                        outputPort?.connect(object : MidiReceiver() {
               override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
-                val bytes = Arguments.createArray()
-                for (index in offset until offset + count) bytes.pushInt(data[index].toInt() and 0xff)
-                val event = Arguments.createMap()
-                event.putArray("bytes", bytes)
-                event.putString("transport", "ble")
-                emit("pocketMidiData", event)
+                emitSysExMessages(data, offset, count, "ble")
               }
             })
           }
@@ -208,6 +201,33 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
     }
   }
 
+  private fun emitSysExMessages(data: ByteArray, offset: Int, count: Int, transport: String) {
+    for (index in offset until offset + count) {
+      val value = data[index].toInt() and 0xff
+      if (value in 0xf8..0xfe && value != 0xf7) continue
+      if (!collectingSysEx) {
+        if (value == 0xf0) {
+          collectingSysEx = true
+          sysexBuffer.reset()
+          sysexBuffer.write(value)
+        }
+      } else {
+        sysexBuffer.write(value)
+        if (value == 0xf7) {
+          val complete = sysexBuffer.toByteArray()
+          collectingSysEx = false
+          sysexBuffer.reset()
+          val bytes = Arguments.createArray()
+          complete.forEach { bytes.pushInt(it.toInt() and 0xff) }
+          val event = Arguments.createMap()
+          event.putArray("bytes", bytes)
+          event.putString("transport", transport)
+          emit("pocketMidiData", event)
+        }
+      }
+    }
+  }
+
   @ReactMethod
   fun sendSysEx(data: ReadableArray, promise: Promise) {
     val port = inputPort
@@ -217,7 +237,7 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
     }
     try {
       val bytes = ByteArray(data.size()) { index -> data.getInt(index).toByte() }
-      port.send(bytes, 0, bytes.size)
+      port.send(bytes, 0, bytes.size, System.nanoTime())
       promise.resolve(true)
     } catch (error: Exception) {
       promise.reject("MIDI_SEND_FAILED", error)
@@ -237,6 +257,8 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
     inputPort = null
     outputPort = null
     midiDevice = null
+    collectingSysEx = false
+    sysexBuffer.reset()
     state("disconnected")
   }
 
