@@ -52,7 +52,12 @@ export class PocketMasterSession {
     // Reassembler expects the raw SysEx wire frame (F0...F7). It adds
     // the 8080 protocol prefix itself after reassembly. Passing a prefixed
     // frame here makes it reject every response because byte 0 is 0x80.
-    const assembled = this.reassembler.addPacket(wireBytes);
+    // PocketEdit handles BLE notifications as independent SysEx messages.
+    // Its packet-count fields are part of the payload protocol, not BLE fragments.
+    // USB responses, in contrast, use the split-packet reassembly path.
+    const assembled = event.transport === 'ble'
+      ? bytesToHex(Uint8Array.from([0x80, 0x80, ...wireBytes]))
+      : this.reassembler.addPacket(wireBytes);
     if (assembled == null) return;
     const message = classifyInbound(assembled);
     if (message.type === 'MALFORMED') return;
@@ -80,31 +85,58 @@ export class PocketMasterSession {
   }
 
   async initializeDevice() {
-    const result = {session: null, preset: null, presetNames: null, irNames: null, cloneNames: null, errors: []};
+    const result = {
+      cloneNames: null,
+      irNames: null,
+      globalSettings: null,
+      presetNames: [],
+      currentPreset: null,
+      presetState: [],
+      errors: [],
+    };
     const ble = this.transport === 'ble';
     const steps = [
-      ['session', 'Membuka sesi editor', () => this.enterEditSession(ble ? 3000 : 1800)],
-      ['preset', 'Membaca preset aktif dan seluruh model efek', () => this.requestPresetState(ble ? 4000 : 2500)],
-      ['presetNames', 'Membaca nama 100 preset', () => this.requestPresetNames(ble ? 6000 : 4000)],
-      ['irNames', 'Membaca nama 5 slot IR', () => this.requestUserNames('ir', ble ? 3500 : 2200)],
-      ['cloneNames', 'Membaca nama 5 slot Clone', () => this.requestUserNames('clone', ble ? 3500 : 2200)],
+      ['cloneNames', 'Membaca nama Clone', () => this.requestUserNames('clone', ble ? 4000 : 2500)],
+      ['irNames', 'Membaca nama User IR', () => this.requestUserNames('ir', ble ? 4000 : 2500)],
+      ['globalSettings', 'Membaca Global Settings', () => this.requestGlobalSettings(ble ? 4000 : 2500)],
+      ['presetNames', 'Membaca 100 nama preset', () => this.requestPresetNames(ble ? 10000 : 5000)],
+      ['currentPreset', 'Mendeteksi preset aktif', () => this.requestCurrentPreset(ble ? 4000 : 2500)],
+      ['presetState', 'Membaca status, urutan, model dan parameter efek', () => this.requestPresetState(ble ? 6000 : 4000)],
     ];
-    this.onState({connected: true, transport: this.transport, state: 'syncing', progress: {current: 0, total: steps.length, label: 'Menyiapkan komunikasi MIDI'}});
+
+    this.onState({
+      connected: true,
+      transport: this.transport,
+      state: 'syncing',
+      progress: {current: 0, total: steps.length, label: 'Menyiapkan komunikasi MIDI'},
+    });
+
     for (let index = 0; index < steps.length; index += 1) {
       const [key, label, run] = steps[index];
-      this.onState({connected: true, transport: this.transport, state: 'syncing', progress: {current: index, total: steps.length, label}});
+      this.onState({
+        connected: true,
+        transport: this.transport,
+        state: 'syncing',
+        progress: {current: index, total: steps.length, label},
+      });
       try {
         result[key] = await run();
-        if (!result[key]) result.errors.push(key + ': perangkat tidak mengirim respons.');
+        const empty = Array.isArray(result[key]) ? result[key].length === 0 : !result[key];
+        if (empty) result.errors.push(key + ': tidak menerima data yang diharapkan.');
       } catch (error) {
         result.errors.push(key + ': ' + (error?.message || 'permintaan gagal'));
       }
     }
+
     this.onState({
       connected: true,
       transport: this.transport,
       state: result.errors.length ? 'ready_with_warnings' : 'ready',
-      progress: {current: steps.length, total: steps.length, label: result.errors.length ? 'Sinkronisasi selesai dengan peringatan' : 'Sinkronisasi selesai'},
+      progress: {
+        current: steps.length,
+        total: steps.length,
+        label: result.errors.length ? 'Sinkronisasi selesai dengan peringatan' : 'Sinkronisasi selesai',
+      },
       initializationErrors: result.errors,
       initializationData: result,
     });
@@ -145,27 +177,119 @@ export class PocketMasterSession {
     ));
   }
 
-  async enterEditSession(timeoutMs = 1500) {
-    const response = await this.requestDataFrame('8080F0050900010000000201020300F7', timeoutMs);
-    return response?.hex || null;
+  async collectDataFrames(frameHex, {
+    timeoutMs = 3000,
+    expectedCount = 1,
+    stopOnTerminator = false,
+    quietMs = 0,
+  } = {}) {
+    return this.queue.run(() => new Promise((resolve, reject) => {
+      const frames = [];
+      let settled = false;
+      let timeout;
+      let quietTimeout;
+      let subscription;
+
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        clearTimeout(quietTimeout);
+        subscription?.remove();
+        resolve(value);
+      };
+
+      timeout = setTimeout(() => finish(frames), timeoutMs);
+      subscription = this.messageBus.addListener(message => {
+        if (message.type === 'TERMINATOR') {
+          if (stopOnTerminator) finish(frames);
+          return;
+        }
+        if (message.type !== 'DATA') return;
+        frames.push(message.hex);
+
+        if (frames.length >= expectedCount) {
+          finish(frames);
+          return;
+        }
+        if (quietMs > 0) {
+          clearTimeout(quietTimeout);
+          quietTimeout = setTimeout(() => finish(frames), quietMs);
+        }
+      });
+
+      Promise.resolve(this.sendFrame(frameHex)).catch(error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        clearTimeout(quietTimeout);
+        subscription?.remove();
+        reject(error);
+      });
+    }));
   }
 
-  async requestUserNames(kind = 'ir', timeoutMs = 1500) {
-    const frame = kind === 'clone'
+  async requestUserNames(kind = 'ir', timeoutMs = 3000) {
+    const isClone = kind === 'clone';
+    const frame = isClone
       ? '8080F0030500010000000201020204F7'
       : '8080F0020900010000000201020200F7';
-    const response = await this.requestDataFrame(frame, timeoutMs);
+    const signature = isClone ? '01020204' : '01020200';
+    const response = await this.sendAndWait(
+      frame,
+      item => item.type === 'DATA' && item.hex.includes(signature) ? item : null,
+      timeoutMs,
+    );
     return response?.hex || null;
   }
 
-  async requestPresetState(timeoutMs = 1500) {
-    const response = await this.requestDataFrame('8080F0000900010000000201020401F7', timeoutMs);
+  async requestGlobalSettings(timeoutMs = 3000) {
+    const response = await this.sendAndWait(
+      '8080F00B0900010000000201020100F7',
+      item => item.type === 'DATA' ? item : null,
+      timeoutMs,
+    );
     return response?.hex || null;
   }
 
-  async requestPresetNames(timeoutMs = 4000) {
-    const response = await this.requestDataFrame('8080F0000E00010000000201020400F7', timeoutMs);
+  async requestPresetNames(timeoutMs = 10000) {
+    const frames = await this.collectDataFrames(
+      '8080F0000E00010000000201020400F7',
+      {
+        timeoutMs,
+        expectedCount: this.transport === 'ble' ? Number.MAX_SAFE_INTEGER : 1,
+        stopOnTerminator: this.transport === 'ble',
+        quietMs: this.transport === 'ble' ? 1500 : 0,
+      },
+    );
+    return frames;
+  }
+
+  async requestCurrentPreset(timeoutMs = 3000) {
+    const response = await this.sendAndWait(
+      '8080F0000700010000000201020403F7',
+      item => {
+        if (item.type !== 'DATA' || item.hex.length < 34) return null;
+        const first = parseInt(item.hex.slice(30, 32), 16);
+        const second = parseInt(item.hex.slice(32, 34), 16);
+        if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+        const index = parseInt(first.toString(16) + second.toString(16), 16);
+        return index >= 0 && index <= 99 ? item : null;
+      },
+      timeoutMs,
+    );
     return response?.hex || null;
+  }
+
+  async requestPresetState(timeoutMs = 5000) {
+    const frames = await this.collectDataFrames(
+      '8080F0000900010000000201020401F7',
+      {
+        timeoutMs,
+        expectedCount: this.transport === 'ble' ? 5 : 1,
+      },
+    );
+    return frames;
   }
 
   async uploadChunks({chunks, context = 'ir', commitSignature, onProgress, ackTimeoutMs = 1200, ackRetries = 10, commitTimeoutMs = 6000}) {
