@@ -44,8 +44,15 @@ export class PocketMasterSession {
 
   handleData(event) {
     const raw = Uint8Array.from(event.bytes || []);
-    const normalized = event.transport === 'ble' ? bleNotificationToUsbStyle(raw) : raw;
-    if (!normalized.length || normalized[0] !== 0xf0) return;
+    const wireBytes = event.transport === 'ble' ? bleNotificationToUsbStyle(raw) : raw;
+    if (!wireBytes.length || wireBytes[0] !== 0xf0) return;
+    // Android MidiReceiver delivers raw MIDI SysEx (F0...F7). The Pocket
+    // Master protocol catalog uses the USB-style 8080 prefix, so normalize
+    // both USB and BLE inbound frames before classification.
+    const normalized = new Uint8Array(wireBytes.length + 2);
+    normalized[0] = 0x80;
+    normalized[1] = 0x80;
+    normalized.set(wireBytes, 2);
     const assembled = this.reassembler.addPacket(normalized);
     if (assembled == null) return;
     const message = classifyInbound(assembled);
@@ -76,12 +83,15 @@ export class PocketMasterSession {
   async initializeDevice() {
     const result = {session: null, preset: null, irNames: null, cloneNames: null, errors: []};
     const steps = [
-      ['session', () => this.enterEditSession()],
-      ['preset', () => this.requestPresetState()],
-      ['irNames', () => this.requestUserNames('ir')],
-      ['cloneNames', () => this.requestUserNames('clone')],
+      ['session', 'Membuka sesi editor', () => this.enterEditSession()],
+      ['preset', 'Membaca preset aktif', () => this.requestPresetState()],
+      ['irNames', 'Membaca nama IR', () => this.requestUserNames('ir')],
+      ['cloneNames', 'Membaca nama Clone', () => this.requestUserNames('clone')],
     ];
-    for (const [key, run] of steps) {
+    this.onState({connected: true, transport: this.transport, state: 'syncing', progress: {current: 0, total: steps.length, label: 'Menyiapkan komunikasi MIDI'}});
+    for (let index = 0; index < steps.length; index += 1) {
+      const [key, label, run] = steps[index];
+      this.onState({connected: true, transport: this.transport, state: 'syncing', progress: {current: index, total: steps.length, label}});
       try {
         result[key] = await run();
         if (!result[key]) result.errors.push(key + ': perangkat tidak mengirim respons.');
@@ -93,6 +103,7 @@ export class PocketMasterSession {
       connected: true,
       transport: this.transport,
       state: result.errors.length ? 'ready_with_warnings' : 'ready',
+      progress: {current: steps.length, total: steps.length, label: result.errors.length ? 'Sinkronisasi selesai dengan peringatan' : 'Sinkronisasi selesai'},
       initializationErrors: result.errors,
     });
     return result;
