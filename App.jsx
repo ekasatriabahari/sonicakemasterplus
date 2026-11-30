@@ -5,6 +5,7 @@ import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
 import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
 import {PocketMasterSession} from './src/core/midi/pocketMasterSession';
+import {PocketMasterCommands} from './src/core/midi/pocketMasterCommands';
 
 const C={bg:'#080B0D',panel:'#11171A',panel2:'#182126',line:'#263238',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF',purple:'#C3A3FF'};
 const movableModules=[0,1,6,7,8];
@@ -66,14 +67,16 @@ export default function App(){
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
- const move=(from,to)=>setEffects(old=>{
-  const next=[...old],positions=next.map((e,i)=>movableModules.includes(e.moduleId)?i:-1).filter(i=>i>=0);
-  const sourcePos=positions.indexOf(from);if(sourcePos<0)return old;
+ const move=(from,to)=>{
+  const next=[...effects],positions=next.map((e,i)=>movableModules.includes(e.moduleId)?i:-1).filter(i=>i>=0);
+  const sourcePos=positions.indexOf(from);if(sourcePos<0)return;
   const target=positions.reduce((best,pos)=>Math.abs(pos-to)<Math.abs(best-to)?pos:best,positions[0]);
-  const targetPos=positions.indexOf(target);if(targetPos===sourcePos)return old;
+  const targetPos=positions.indexOf(target);if(targetPos===sourcePos)return;
   const movable=positions.map(i=>next[i]);const [item]=movable.splice(sourcePos,1);movable.splice(targetPos,0,item);
-  positions.forEach((pos,i)=>{next[pos]=movable[i];});setDirty(true);return next;
- });
+  positions.forEach((pos,i)=>{next[pos]=movable[i];});
+  setEffects(next);setDirty(true);
+  PocketMasterCommands.setChainOrder(sessionRef.current,next.map(module=>module.moduleId)).catch(error=>Alert.alert('Chain order not confirmed',error.message||'The device did not confirm the new signal-chain order.'));
+ };
  const addable=selected?getEffectChoices(selected.moduleId).map(effect=>toModuleItem(moduleSpecs.find(spec=>spec.moduleId===selected.moduleId),effect)):[];
  const add=effect=>{if(!selected||selected.moduleId===0)return;const spec=moduleSpecs.find(x=>x.moduleId===selected.moduleId);const item=toModuleItem(spec,effect);setEffects(old=>old.map(module=>module.moduleId===selected.moduleId?{...module,...item,enabled:module.enabled}:module));setDirty(true);setAddOpen(false);};
  const changePreset=d=>setPreset(v=>(v+d+presetData.length)%presetData.length);
