@@ -23,16 +23,21 @@ export function bytesToHex(bytes) {
 export function collapseNibbles(expandedHex) {
   const value = normalizeHex(expandedHex);
   let output = '';
-  for (let i = 0; i < value.length; i += 2) {
-    if (value[i] === '0') output += value[i + 1];
-    else output += value.slice(i, i + 2);
+  for (let i = 0; i < value.length;) {
+    if (value[i] === '0' && i + 1 < value.length) {
+      output += value[i + 1];
+      i += 2;
+    } else {
+      output += value[i];
+      i += 1;
+    }
   }
   return output;
 }
 
 export function expandByte(byteHex) {
-  const value = normalizeHex(byteHex).padStart(2, '0');
-  if (value.length !== 2) throw new Error('expandByte expects exactly one byte');
+  if (typeof byteHex !== 'string' || !/^[0-9A-F]{1,2}$/i.test(byteHex)) throw new Error('expandByte expects one hex byte');
+  const value = byteHex.toUpperCase().padStart(2, '0');
   return `0${value[0]}0${value[1]}`;
 }
 
