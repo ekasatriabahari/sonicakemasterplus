@@ -63,7 +63,7 @@ export default function App(){
  const [deviceState,setDeviceState]=useState({connected:false,transport:null});
  const [tab,setTab]=useState('Editor');
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const chainScrollRef=useRef(null),scrollOffsetRef=useRef(0),chainWidthRef=useRef(Dimensions.get('window').width),chainContentWidthRef=useRef(1200);
