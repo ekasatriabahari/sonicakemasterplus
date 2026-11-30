@@ -1,11 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {listUsbMidiDevices,startBleMidiScan,stopBleMidiScan,subscribeBleDevices} from './pocketMidiNative';
-import {Cable, Bluetooth, Radar, RefreshCw, Square, CheckCircle2, X} from 'lucide-react-native';
+import {Cable, Bluetooth, Radar, RefreshCw, Square, CheckCircle2, X, SkipForward} from 'lucide-react-native';
 
 const C={bg:'#080B0D',panel:'#11191D',line:'#263238',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF',purple:'#C3A3FF'};
 
-export default function PocketDeviceScreen({session,connection={}}){
+export default function PocketDeviceScreen({session,connection={},onSkip}){
  const [usbDevices,setUsbDevices]=useState([]);
  const [bleDevices,setBleDevices]=useState([]);
  const [scanning,setScanning]=useState(false);
@@ -86,6 +86,7 @@ export default function PocketDeviceScreen({session,connection={}}){
    <View style={s.logo}><Text style={s.logoText}>S</Text></View>
    <Text style={s.brand}>SONICAKE <Text style={{color:C.green}}>MASTER+</Text></Text>
    <Text style={s.caption}>POCKET MASTER</Text>
+   {!!onSkip&&!connection.connected&&<Pressable onPress={onSkip} style={s.skipButton}><Text style={s.skipText}>SKIP</Text><SkipForward size={14} color={C.green}/></Pressable>}
   </View>
   <View style={s.radarSection}>
    <View style={s.radar}>
@@ -117,7 +118,8 @@ export default function PocketDeviceScreen({session,connection={}}){
 
 const s=StyleSheet.create({
  root:{flex:1,backgroundColor:C.bg},
- header:{alignItems:'center',paddingTop:22,paddingBottom:7},
+ header:{alignItems:'center',paddingTop:22,paddingBottom:7,position:'relative'},
+ skipButton:{position:'absolute',right:16,top:27,flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:11,paddingVertical:8,borderRadius:9,borderWidth:1,borderColor:'#435638',backgroundColor:'#172116'},skipText:{fontSize:9,color:C.green,fontWeight:'900',letterSpacing:1},
  logo:{width:42,height:42,borderRadius:14,backgroundColor:C.green,alignItems:'center',justifyContent:'center',marginBottom:9},
  logoText:{fontSize:26,fontWeight:'900',color:'#10150B'},
  brand:{fontSize:14,fontWeight:'900',letterSpacing:1,color:C.text},
