@@ -1,10 +1,16 @@
 import {hexToBytes, bytesToHex, normalizeHex} from './hex';
 
-export function usbFrameToWire(frameHex) {
+export function nativeMidiFrameToWire(frameHex) {
   let hex = normalizeHex(frameHex);
   if (hex.startsWith('8080')) hex = hex.slice(4);
   if (!hex.startsWith('F0') || !hex.endsWith('F7')) throw new Error('USB frame must contain F0...F7 SysEx');
   return hexToBytes(hex);
+}
+
+// Android MidiInputPort handles BLE-MIDI timestamps itself, so both native
+// USB and native BLE transports receive plain F0...F7 SysEx bytes.
+export function usbFrameToWire(frameHex) {
+  return nativeMidiFrameToWire(frameHex);
 }
 
 export function bleFrameToWire(frameHex) {
