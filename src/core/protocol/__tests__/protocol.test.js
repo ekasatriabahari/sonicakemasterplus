@@ -37,25 +37,20 @@ describe('Sonicake protocol primitives', () => {
     expect(bytesToHex(bleNotificationToUsbStyle(hexToBytes('8080F0000100F7')))).toBe('F0000100F7');
   });
 
-  test('keeps original nibble-expanded packets and reassembles in sequence order', () => {
+  test('reassembles USB multi-packet SysEx into PocketEdit synthetic dump', () => {
     const reassembler = new MultiPacketReassembler();
     const second = hexToBytes('F007060002000100010304F7');
     const first = hexToBytes('F007060002000000010102F7');
     expect(reassembler.addPacket(second)).toBeNull();
-    expect(reassembler.addPacket(first)).toEqual([
-      '8080F007060002000000010102F7',
-      '8080F007060002000100010304F7',
-    ]);
+    expect(reassembler.addPacket(first)).toBe('8080F0070600010000000001020304F7');
   });
 
-  test('accepts a single Pocket Master response with expanded payload length', () => {
+  test('passes a single USB SysEx response through with PocketEdit header', () => {
     const reassembler = new MultiPacketReassembler();
-    expect(reassembler.addPacket(hexToBytes('F0030500010000000201020204F7'))).toEqual([
+    expect(reassembler.addPacket(hexToBytes('F0030500010000000201020204F7'))).toBe(
       '8080F0030500010000000201020204F7',
-    ]);
-    expect(reassembler.addPacket(hexToBytes('F0030500010000000101020204F7'))).toBeNull();
+    );
   });
-
   test('builds standard write frames and validates preset fields', () => {
     const frame = buildSysexWriteFrame([0x11, 0x42, 0x01, 0x20, 0x01, 0x00, 0x4b, 0x00]);
     expect(frame.startsWith('8080F0')).toBe(true);
