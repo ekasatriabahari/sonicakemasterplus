@@ -1,7 +1,7 @@
 import {TransactionQueue,waitForMessage} from './transactionQueue';
 import {subscribeMidiData,subscribeConnection,sendMidiBytes,disconnectMidi,connectUsbMidi,connectBleMidi} from './pocketMidiNative';
 import {classifyInbound} from '../protocol/inboundMessage';
-import {usbFrameToWire,bleNotificationToUsbStyle} from '../protocol/framing';
+import {nativeMidiFrameToWire,bleNotificationToUsbStyle} from '../protocol/framing';
 import {MultiPacketReassembler} from '../protocol/multiPacketReassembler';
 const CLONE='8080F0030500010000000201020204F7';
 const IR='8080F0020900010000000201020200F7';
@@ -9,7 +9,6 @@ const GLOBAL='8080F00B0900010000000201020100F7';
 const NAMES='8080F0000E00010000000201020400F7';
 const CURRENT='8080F0000700010000000201020403F7';
 const STATE='8080F0000900010000000201020401F7';
-const HEADER='8080F00706000100000000';
 function selectedIndex(hex){const h=String(hex||'').toUpperCase();if(h.length<34||h.slice(24,30)!=='020403')return null;const n=parseInt(h.slice(30,32),16)*16+parseInt(h.slice(32,34),16);return n>=0&&n<100?n:null;}
 export class PocketMasterSession{
  constructor({onState=()=>{},onMessage=()=>{},onPresetChanged=()=>{}}={}){
@@ -54,7 +53,7 @@ export class PocketMasterSession{
   return result;
  }
  setTransport(v){this.transport=v;}
- async sendFrame(hex){if(!this.connected)throw new Error('Pocket Master is not connected');return sendMidiBytes(usbFrameToWire(hex));}
+ async sendFrame(hex){if(!this.connected)throw new Error('Pocket Master is not connected');return sendMidiBytes(nativeMidiFrameToWire(hex));}
  async sendAndWait(frame,selector,timeout=5000){return this.queue.run(()=>waitForMessage(this.messageBus,()=>this.sendFrame(frame),selector,timeout));}
  async requestUserNames(kind='ir',timeout=8000){const r=await this.sendAndWait(kind==='clone'?CLONE:IR,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
  async requestGlobalSettings(timeout=8000){const r=await this.sendAndWait(GLOBAL,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
