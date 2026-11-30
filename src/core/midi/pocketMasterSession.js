@@ -8,18 +8,19 @@ const IR='8080F0020900010000000201020200F7';
 const GLOBAL='8080F00B0900010000000201020100F7';
 const NAMES='8080F0000E00010000000201020400F7';
 const CURRENT='8080F0000700010000000201020403F7';
+const MODIFIED='8080F0010500010000000201020405F7';
 const STATE='8080F0000900010000000201020401F7';
 function selectedIndex(hex){const h=String(hex||'').toUpperCase();if(h.length<34||h.slice(24,30)!=='020403')return null;const n=parseInt(h.slice(30,32),16)*16+parseInt(h.slice(32,34),16);return n>=0&&n<100?n:null;}
 export class PocketMasterSession{
  constructor({onState=()=>{},onMessage=()=>{},onPresetChanged=()=>{}}={}){
   this.onState=onState;this.onMessage=onMessage;this.onPresetChanged=onPresetChanged;this.transport=null;this.connected=false;this.lastPresetIndex=null;
-  this.queue=new TransactionQueue();this.reassembler=new MultiPacketReassembler();this.listeners=[];this.messageListeners=new Set();
+  this.queue=new TransactionQueue();this.reassembler=new MultiPacketReassembler();this.listeners=[];this.messageListeners=new Set();this.modifiedPollTimer=null;this.modifiedPollPending=false;
   this.messageBus={addListener:cb=>{this.messageListeners.add(cb);return {remove:()=>this.messageListeners.delete(cb)};}};
  }
  attach(){
   if(this.listeners.length)return;
   this.listeners.push(subscribeMidiData(e=>this.handleData(e)));
-  this.listeners.push(subscribeConnection(e=>{this.connected=e.state==='connected';if(!this.connected){this.queue.close();this.reassembler.reset();}else this.queue.reopen();this.onState({connected:this.connected,transport:e.detail||this.transport,state:e.state});}));
+  this.listeners.push(subscribeConnection(e=>{this.connected=e.state==='connected';if(!this.connected){this.stopModifiedPolling();this.queue.close();this.reassembler.reset();}else this.queue.reopen();this.onState({connected:this.connected,transport:e.detail||this.transport,state:e.state});}));
  }
  handleData(e){
   const raw=Uint8Array.from(e.bytes||[]),wire=e.transport==='ble'?bleNotificationToUsbStyle(raw):raw;
@@ -31,8 +32,8 @@ export class PocketMasterSession{
   this.messageListeners.forEach(cb=>cb(m));this.onMessage(m);
   if(m.type==='PRESET_MODIFIED'||m.type==='PRESET_SAVED')this.onPresetChanged(m);
  }
- async connectUsb(id){this.setTransport('usb');this.queue.reopen();this.reassembler.reset();this.lastPresetIndex=null;await connectUsbMidi(id);this.connected=true;this.onState({connected:true,transport:'usb',state:'connected'});return this.initializeDevice();}
- async connectBle(id){this.setTransport('ble');this.queue.reopen();this.reassembler.reset();this.lastPresetIndex=null;await connectBleMidi(id);this.connected=true;this.onState({connected:true,transport:'ble',state:'connected'});return this.initializeDevice();}
+ async connectUsb(id){this.stopModifiedPolling();this.setTransport('usb');this.queue.reopen();this.reassembler.reset();this.lastPresetIndex=null;await connectUsbMidi(id);this.connected=true;this.onState({connected:true,transport:'usb',state:'connected'});const result=await this.initializeDevice();this.startModifiedPolling();return result;}
+ async connectBle(id){this.stopModifiedPolling();this.setTransport('ble');this.queue.reopen();this.reassembler.reset();this.lastPresetIndex=null;await connectBleMidi(id);this.connected=true;this.onState({connected:true,transport:'ble',state:'connected'});const result=await this.initializeDevice();this.startModifiedPolling();return result;}
  async initializeDevice(){
   const result={cloneNames:[],irNames:[],globalSettings:[],presetNames:[],currentPreset:null,currentPresetIndex:null,presetState:[],errors:[]},ble=this.transport==='ble';
   const steps=[
@@ -53,6 +54,20 @@ export class PocketMasterSession{
   return result;
  }
  setTransport(v){this.transport=v;}
+ startModifiedPolling(){
+  if(this.modifiedPollTimer||!this.connected)return;
+  this.modifiedPollTimer=setInterval(async()=>{
+   if(!this.connected||this.modifiedPollPending)return;
+   this.modifiedPollPending=true;
+   try{await this.sendAndWait(MODIFIED,m=>m.type==='PRESET_MODIFIED'||m.type==='PRESET_SAVED'?m:null,1500);}
+   catch{}
+   finally{this.modifiedPollPending=false;}
+  },3000);
+ }
+ stopModifiedPolling(){
+  if(this.modifiedPollTimer){clearInterval(this.modifiedPollTimer);this.modifiedPollTimer=null;}
+  this.modifiedPollPending=false;
+ }
  async sendFrame(hex){if(!this.connected)throw new Error('Pocket Master is not connected');return sendMidiBytes(nativeMidiFrameToWire(hex));}
  async sendAndWait(frame,selector,timeout=5000){return this.queue.run(()=>{this.reassembler.reset();return waitForMessage(this.messageBus,()=>this.sendFrame(frame),selector,timeout);});}
  async sendAndWaitForAck(frame,timeout=1200){const message=await this.sendAndWait(frame,item=>item.type==='ACK'?item:null,timeout);return Boolean(message);}
@@ -68,12 +83,12 @@ export class PocketMasterSession{
    this.reassembler.reset();
    const ready=await waitForMessage(this.messageBus,()=>this.sendFrame(contextFrame),m=>m.type==='DATA'?m:null,5000);if(!ready)throw new Error('Device did not enter upload context');
    for(let n=0;n<chunks.length;n++){let ack=false;for(let attempt=0;attempt<ackRetries&&!ack;attempt++)ack=Boolean(await waitForMessage(this.messageBus,()=>this.sendFrame(chunks[n]),m=>m.type==='ACK'?m:null,ackTimeoutMs));if(!ack)return 'noAck';onProgress?.(n+1,chunks.length);}
-   const committed=await waitForMessage(this.messageBus,()=>Promise.resolve(),m=>m.type==='DATA'&&m.hex.includes(commitSignature)?m:null,commitTimeoutMs);
+   const committed=await waitForMessage(this.messageBus,()=>Promise.resolve(),m=>m.type==='DATA'&&(m.frames||[m.hex]).some(frame=>frame.includes(commitSignature))?m:null,commitTimeoutMs);
    const refreshed=await waitForMessage(this.messageBus,()=>this.sendFrame(contextFrame),m=>m.type==='DATA'?m:null,5000);
    if(!refreshed)this.onMessage({type:'WARNING',detail:'Upload completed but slot names could not be refreshed'});
    return committed?'committed':'notCommitted';
   });
  }
- async disconnect(){this.queue.close();await disconnectMidi();this.connected=false;this.transport=null;this.lastPresetIndex=null;this.reassembler.reset();this.onState({connected:false,state:'disconnected'});}
+ async disconnect(){this.stopModifiedPolling();this.queue.close();await disconnectMidi();this.connected=false;this.transport=null;this.lastPresetIndex=null;this.reassembler.reset();this.onState({connected:false,state:'disconnected'});}
  dispose(){this.listeners.forEach(x=>x.remove());this.listeners=[];this.messageListeners.clear();this.disconnect().catch(()=>{});}
 }
