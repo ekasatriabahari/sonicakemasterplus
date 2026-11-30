@@ -49,11 +49,10 @@ export class PocketMasterSession {
     // Android MidiReceiver delivers raw MIDI SysEx (F0...F7). The Pocket
     // Master protocol catalog uses the USB-style 8080 prefix, so normalize
     // both USB and BLE inbound frames before classification.
-    const normalized = new Uint8Array(wireBytes.length + 2);
-    normalized[0] = 0x80;
-    normalized[1] = 0x80;
-    normalized.set(wireBytes, 2);
-    const assembled = this.reassembler.addPacket(normalized);
+    // Reassembler expects the raw SysEx wire frame (F0...F7). It adds
+    // the 8080 protocol prefix itself after reassembly. Passing a prefixed
+    // frame here makes it reject every response because byte 0 is 0x80.
+    const assembled = this.reassembler.addPacket(wireBytes);
     if (assembled == null) return;
     const message = classifyInbound(assembled);
     if (message.type === 'MALFORMED') return;
