@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Animated,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {listUsbMidiDevices,startBleMidiScan,stopBleMidiScan,subscribeBleDevices} from './pocketMidiNative';
+import {Cable, Bluetooth, Radar, RefreshCw, Square, Radio, CircleCheck, PlugZap, X, ArrowRight} from 'lucide-react-native';
 
 const C={bg:'#080B0D',panel:'#11191D',line:'#263238',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF',purple:'#C3A3FF'};
 
@@ -67,13 +68,13 @@ export default function PocketDeviceScreen({session,connection={}}){
  const DeviceRow=({device,kind})=>{
   const canConnect=kind==='USB'||device.isMidi!==false;
   return <View style={s.deviceRow}>
-  <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}><Text style={{fontSize:19,color:kind==='USB'?C.blue:C.purple}}>{kind==='USB'?'⌁':'ᛒ'}</Text></View>
+  <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}>{kind==='USB'?<Cable size={19} color={C.blue}/>:<Bluetooth size={19} color={C.purple}/ >}</View>
   <View style={{flex:1,minWidth:0}}>
    <Text numberOfLines={1} style={s.deviceName}>{device.name||'MIDI device'}</Text>
    <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':(canConnect?'BLE MIDI':'BLUETOOTH DEVICE')+' · '+device.address}</Text>
   </View>
   <Pressable disabled={Boolean(loading)||!canConnect} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={[s.pairButton,!canConnect&&{backgroundColor:'#293238'}]}>
-   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={[s.pairText,!canConnect&&{color:C.muted}]}>{canConnect?'HUBUNGKAN':'NON-MIDI'}</Text>}
+   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={[s.pairText,!canConnect&&{color:C.muted}]}>{canConnect?(loading?'MENGHUBUNGKAN…':'HUBUNGKAN'):'NON-MIDI'}</Text>}
   </Pressable>
  </View>;
  };
@@ -91,14 +92,14 @@ export default function PocketDeviceScreen({session,connection={}}){
     <View style={[s.ring,s.ringOuter]}/><View style={[s.ring,s.ringMiddle]}/><View style={[s.ring,s.ringInner]}/>
     <View style={s.radarCrossH}/><View style={s.radarCrossV}/>
     <Animated.View style={[s.pulseRing,{transform:[{scale}],opacity}]}/>
-    <View style={s.radarCenter}><Text style={s.radarIcon}>⌁</Text></View>
+    <View style={s.radarCenter}><Radar size={29} color={C.green} strokeWidth={1.8}/></View>
     <View style={s.radarSweep}/>
    </View>
    <Text style={s.title}>{scanning?'Mencari perangkat…':'Siap menghubungkan'}</Text>
    <Text style={s.subtitle}>Nyalakan Pocket Master dan pastikan berada di dekat ponsel. Perangkat USB dan Bluetooth MIDI akan muncul di bawah.</Text>
    <View style={s.scanStatus}><View style={[s.statusDot,{backgroundColor:scanning?C.green:C.orange}]}/><Text style={s.statusText}>{scanning?'PEMINDAIAN BLUETOOTH AKTIF':'PEMINDAIAN DIJEDA'}</Text></View>
    <Pressable onPress={scanning?stopScan:retry} disabled={Boolean(loading)} style={s.scanButton}>
-    <Text style={s.scanButtonText}>{scanning?'HENTIKAN PENCARIAN':'CARI PERANGKAT'}</Text>
+    {scanning?<Square size={13} color="#10150B" fill="#10150B"/>:<RefreshCw size={14} color="#10150B"/>}<Text style={s.scanButtonText}>{scanning?'HENTIKAN PENCARIAN':'CARI PERANGKAT'}</Text>
    </Pressable>
   </View>
   <ScrollView style={s.results} contentContainerStyle={s.resultsContent} showsVerticalScrollIndicator={false}>
@@ -108,7 +109,7 @@ export default function PocketDeviceScreen({session,connection={}}){
    {bleDevices.map(device=><DeviceRow key={'ble-'+device.address} device={device} kind="BLE"/>)}
    {!usbDevices.length&&!bleDevices.length&&loading!=='usb'?<View style={s.empty}><Text style={s.emptyText}>{scanning?'Belum ada perangkat terdeteksi.':'Belum ada perangkat.'}</Text><Text style={s.emptyHint}>Hubungkan kabel USB atau aktifkan Bluetooth MIDI pada Pocket Master.</Text></View>:null}
    {!!error&&<View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
-   {connection.connected?<View style={s.connectedBox}><Text style={s.connectedTitle}>✓ Pocket Master terhubung</Text><Text style={s.connectedMeta}>{String(connection.transport||'MIDI').toUpperCase()} · ONLINE</Text><Pressable onPress={disconnect} style={s.disconnectButton}><Text style={s.disconnectText}>PUTUSKAN</Text></Pressable></View>:null}
+   {connection.state==='connecting'?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><ActivityIndicator color={C.green}/><Text style={s.connectedTitle}>Menghubungkan ke Pocket Master…</Text></View><Text style={s.connectedMeta}>Menunggu Android membuka koneksi BLE-MIDI.</Text></View>:null}{connection.connected?<View style={s.connectedBox}><View style={{flexDirection:'row',alignItems:'center',gap:7}}><CircleCheck size={16} color={C.green}/><Text style={s.connectedTitle}>Pocket Master terhubung</Text></View><Text style={s.connectedMeta}>{String(connection.transport||'MIDI').toUpperCase()} · ONLINE</Text><Pressable onPress={disconnect} style={s.disconnectButton}><View style={{flexDirection:'row',alignItems:'center',gap:6}}><X size={12} color={C.orange}/><Text style={s.disconnectText}>PUTUSKAN</Text></View></Pressable></View>:null}
    <Text style={s.footer}>Pilih perangkat untuk masuk ke Tone Studio.</Text>
   </ScrollView>
  </View>;
@@ -135,7 +136,7 @@ const s=StyleSheet.create({
  subtitle:{fontSize:11,color:C.muted,lineHeight:17,textAlign:'center',marginTop:7,maxWidth:310},
  scanStatus:{flexDirection:'row',alignItems:'center',gap:7,marginTop:13},
  statusDot:{width:7,height:7,borderRadius:4},statusText:{fontSize:8,color:C.muted,fontWeight:'900',letterSpacing:1},
- scanButton:{marginTop:14,backgroundColor:C.green,borderRadius:10,paddingHorizontal:25,paddingVertical:12,minWidth:190,alignItems:'center'},
+ scanButton:{marginTop:14,backgroundColor:C.green,borderRadius:10,paddingHorizontal:25,paddingVertical:12,minWidth:190,alignItems:'center',flexDirection:'row',justifyContent:'center',gap:8},
  scanButtonText:{fontSize:10,color:'#10150B',fontWeight:'900',letterSpacing:1},
  results:{flex:1,borderTopWidth:1,borderTopColor:C.line},resultsContent:{paddingHorizontal:18,paddingTop:15,paddingBottom:24},
  resultHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:11},
