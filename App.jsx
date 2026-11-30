@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Activity, AudioWaveform, Zap, Guitar, SlidersHorizontal, Waves, Clock3, Droplets, GripVertical, X, Save, Star, ChevronLeft, ChevronRight, ArrowRight, ArrowLeft, ArrowDown, ArrowUpRight, Sparkles, Plus, Library, CheckCircle2, Circle, Lock} from 'lucide-react-native';
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {getEffectChoices, getEffectDefinition, getEffectSignatureMap, EFFECTS, PARAMETER_LOCATIONS, PARAMETER_VALUE_LOOKUP} from './src/data/effectCatalog';
+import {getEffectChoices, getEffectDefinition, getEffectSignatureMap, EFFECTS, COMMANDS, PARAMETER_LOCATIONS, PARAMETER_VALUE_LOOKUP} from './src/data/effectCatalog';
 import characterMap from './src/data/character_map.json';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
 import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
@@ -90,59 +90,63 @@ function effectsFromPresetDump(input){
  const frames=Array.isArray(input)?input:[input];
  if(!frames.length)return starter;
  const frame=String(frames[0]||'').toUpperCase();
- // Modern Pocket Master live-buffer response: 12 41 followed by a 474-byte TLV body.
  if(frame.startsWith('8080F01241')&&frame.endsWith('F7')){
   const hex=frame.slice(10,-2),bytes=hex.match(/.{2}/g)||[],fields={};
   const u16=(at)=>parseInt(bytes[at+1]+bytes[at],16);
-  const u32=(at)=>parseInt(bytes[at+3]+bytes[at+2]+bytes[at+1]+bytes[at],16)>>>0;
+  const u32=(list,at=0)=>parseInt(list[at+3]+list[at+2]+list[at+1]+list[at],16)>>>0;
   let offset=0;
   while(offset+8<=bytes.length){
-   const section=u16(offset),field=u16(offset+2),length=u32(offset+4),valueStart=offset+8;
-   if(!Number.isFinite(length)||length<0||valueStart+length>bytes.length)break;
+   const section=u16(offset),field=u16(offset+2),length=u32(bytes,offset+4),valueStart=offset+8;
+   if(!Number.isFinite(length)||valueStart+length>bytes.length)break;
    fields[section.toString(16).padStart(4,'0')+field.toString(16).padStart(4,'0')]=bytes.slice(valueStart,valueStart+length);
    offset=valueStart+length;
   }
-  const maskBytes=fields['00023001']||[];
-  const mask=maskBytes.length>=4?(parseInt(maskBytes[3]+maskBytes[2]+maskBytes[1]+maskBytes[0],16)>>>0):null;
-  const chain=fields['00023002']||[];
-  const orderedIds=chain.map(value=>parseInt(value,16)).filter((id,index)=>index<10&&Number.isInteger(id)&&id>=0&&id<=8);
-  const order=[...new Set(orderedIds)];
-  moduleSpecs.forEach(spec=>{if(!order.includes(spec.moduleId))order.push(spec.moduleId);});
-  const state={};
-  moduleSpecs.forEach(spec=>{state[spec.module]=mask===null?true:(mask&(1<<spec.moduleId))!==0;});
-  const byId=new Map(starter.map(item=>[item.moduleId,{...item,enabled:state[item.module]}]));
+  const maskBytes=fields['00023001']||[],mask=maskBytes.length>=4?u32(maskBytes):null;
+  const chain=fields['00023002']||[],orderedIds=chain.slice(0,10).map(value=>parseInt(value,16)).filter(id=>Number.isInteger(id)&&id>=0&&id<=8);
+  const order=[...new Set(orderedIds)];moduleSpecs.forEach(spec=>{if(!order.includes(spec.moduleId))order.push(spec.moduleId);});
+  const hardwareIds=(fields['00023003']||[]),parameterBytes=Uint8Array.from((fields['00023004']||[]).map(value=>parseInt(value,16)));
+  const parameterView=parameterBytes.length>=320?new DataView(parameterBytes.buffer,parameterBytes.byteOffset,parameterBytes.byteLength):null;
+  const effectMap={};
+  Object.entries(COMMANDS.effectTypes||{}).forEach(([moduleId,choices])=>{
+   Object.entries(choices||{}).forEach(([appId,command])=>{
+    const clean=String(command||'').toUpperCase().replace(/^8080/,'').replace(/^F0/,'').replace(/F7$/,'');
+    if(clean.length%2)return;
+    const encoded=clean.match(/.{2}/g)||[],decoded=[];
+    for(let n=0;n<encoded.length;n+=2){const hi=parseInt(encoded[n],16),lo=parseInt(encoded[n+1],16);if(hi>15||lo>15)return;decoded.push((hi<<4)|lo);}
+    const payload=decoded.slice(4);
+    if(payload[0]!==0x11||payload[1]!==0x47||payload.length<10)return;
+    const commandModule=u32(payload,2),hardwareId=u32(payload,6);
+    if(commandModule===Number(moduleId))effectMap[moduleId+':'+hardwareId]=Number(appId);
+   });
+  });
+  const state={},byId=new Map();
+  moduleSpecs.forEach(spec=>{
+   const enabled=mask===null?true:(mask&(1<<spec.moduleId))!==0;
+   const hardwareId=hardwareIds.length>=(spec.moduleId+1)*4?u32(hardwareIds,spec.moduleId*4):null;
+   const effectId=hardwareId===null?spec.defaultEffect:(effectMap[spec.moduleId+':'+hardwareId]??spec.defaultEffect);
+   const definition=EFFECTS[effectId],choices=getEffectChoices(spec.moduleId);
+   const effect=definition?{id:effectId,...definition}:choices.find(item=>item.id===spec.defaultEffect)||choices[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
+   const item=toModuleItem(spec,effect);
+   const values=item.parameterDefs.map(parameter=>{
+    const slot=spec.moduleId*8+Number(parameter.algId);
+    if(!parameterView||!Number.isInteger(slot)||slot<0||slot>=80)return parameter.defaultValue??0;
+    const value=parameterView.getFloat32(slot*4,true);
+    return Number.isFinite(value)?Math.max(parameter.min??-Infinity,Math.min(parameter.max??Infinity,value)):(parameter.defaultValue??0);
+   });
+   byId.set(spec.moduleId,{...item,enabled,values});
+  });
   return order.map(id=>byId.get(id)).filter(Boolean);
  }
- // Compatibility fallback for legacy PocketEdit-style dumps.
- const selectedFrame=frames.length>1?frames[1]:frames[0];
- const selectedBytes=String(selectedFrame||'').toUpperCase().match(/.{2}/g)||[];
- const selected={0:1};
- for(const [moduleId,spec] of Object.entries(getEffectSignatureMap())){
-  const signature=selectedBytes.slice(spec.offset,spec.offset+spec.length).join('');
-  const effectId=spec.signatureToEffectId[signature];
-  if(effectId!==undefined)selected[moduleId]=effectId;
- }
+ // Compatibility fallback for older PocketEdit dump format.
+ const selectedFrame=frames.length>1?frames[1]:frames[0],selectedBytes=String(selectedFrame||'').toUpperCase().match(/.{2}/g)||[],selected={0:1};
+ for(const [moduleId,spec] of Object.entries(getEffectSignatureMap())){const signature=selectedBytes.slice(spec.offset,spec.offset+spec.length).join(''),effectId=spec.signatureToEffectId[signature];if(effectId!==undefined)selected[moduleId]=effectId;}
  const values={};
  for(const [moduleIdText,effectId] of Object.entries({0:1,...selected})){
-  const moduleId=Number(moduleIdText),definition=EFFECTS[effectId];
-  if(!definition)continue;
-  const moduleValues={};
-  for(const parameter of definition.alg||[]){
-   const location=PARAMETER_LOCATIONS[`${moduleId}_${parameter.algId}`];
-   const packet=location?(String(frames[location.p]||'').toUpperCase().match(/.{2}/g)||[]):[];
-   if(!location||packet.length<location.o+6)continue;
-   const block=packet.slice(location.o,location.o+6).join('');
-   if(Object.prototype.hasOwnProperty.call(PARAMETER_VALUE_LOOKUP,block))moduleValues[parameter.algId]=PARAMETER_VALUE_LOOKUP[block];
-  }
+  const moduleId=Number(moduleIdText),definition=EFFECTS[effectId];if(!definition)continue;const moduleValues={};
+  for(const parameter of definition.alg||[]){const location=PARAMETER_LOCATIONS[`${moduleId}_${parameter.algId}`],packet=location?(String(frames[location.p]||'').toUpperCase().match(/.{2}/g)||[]):[];if(!location||packet.length<location.o+6)continue;const block=packet.slice(location.o,location.o+6).join('');if(Object.prototype.hasOwnProperty.call(PARAMETER_VALUE_LOOKUP,block))moduleValues[parameter.algId]=PARAMETER_VALUE_LOOKUP[block];}
   values[moduleId]=moduleValues;
  }
- const state=decodePresetStructure(frames[0]);
- const byId=new Map(moduleSpecs.map(spec=>{
-  const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=EFFECTS[effectId];
-  const effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
-  const item=toModuleItem(spec,effect),moduleValues=values[spec.moduleId]||{};
-  return [spec.moduleId,{...item,enabled:state.moduleStates[spec.module]??true,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)}];
- }));
+ const state=decodePresetStructure(frames[0]),byId=new Map(moduleSpecs.map(spec=>{const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=EFFECTS[effectId],effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]},item=toModuleItem(spec,effect),moduleValues=values[spec.moduleId]||{};return [spec.moduleId,{...item,enabled:state.moduleStates[spec.module]??true,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)}];}));
  const order=state.chainOrder.map(name=>moduleSpecs.find(spec=>spec.module===name)?.moduleId).filter(id=>id!==undefined);
  return [...order,...moduleSpecs.map(spec=>spec.moduleId).filter(id=>!order.includes(id))].map(id=>byId.get(id));
 }
