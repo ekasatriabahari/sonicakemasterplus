@@ -38,9 +38,16 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
   override fun getName() = "PocketMidi"
 
   private fun emit(name: String, payload: com.facebook.react.bridge.WritableMap) {
-    if (context.hasActiveReactInstance()) {
-      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(name, payload)
+    // MidiReceiver callbacks run on Android MIDI dispatch threads. React Native
+    // device events must be delivered on the main thread to avoid dropping RX
+    // notifications during BLE/USB traffic.
+    val dispatch = Runnable {
+      if (context.hasActiveReactInstance()) {
+        context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(name, payload)
+      }
     }
+    if (Looper.myLooper() == Looper.getMainLooper()) dispatch.run()
+    else mainHandler.post(dispatch)
   }
 
   private fun state(value: String, detail: String? = null) {
