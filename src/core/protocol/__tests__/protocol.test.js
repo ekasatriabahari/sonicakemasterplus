@@ -36,12 +36,23 @@ describe('Sonicake protocol primitives', () => {
     expect(bytesToHex(bleNotificationToUsbStyle(hexToBytes('8080F0000100F7')))).toBe('F0000100F7');
   });
 
-  test('reassembles split response packets in sequence order', () => {
+  test('keeps original nibble-expanded packets and reassembles in sequence order', () => {
     const reassembler = new MultiPacketReassembler();
-    const second = hexToBytes('F00706000200010000B2F7');
-    const first = hexToBytes('F00706000200000000A1F7');
+    const second = hexToBytes('F007060002000100010304F7');
+    const first = hexToBytes('F007060002000000010102F7');
     expect(reassembler.addPacket(second)).toBeNull();
-    expect(reassembler.addPacket(first)).toBe('80800706000100000000A1B2F7');
+    expect(reassembler.addPacket(first)).toEqual([
+      '8080F007060002000000010102F7',
+      '8080F007060002000100010304F7',
+    ]);
+  });
+
+  test('accepts a single Pocket Master response with expanded payload length', () => {
+    const reassembler = new MultiPacketReassembler();
+    expect(reassembler.addPacket(hexToBytes('F0030500010000000201020204F7'))).toEqual([
+      '8080F0030500010000000201020204F7',
+    ]);
+    expect(reassembler.addPacket(hexToBytes('F0030500010000000101020204F7'))).toBeNull();
   });
 
   test('builds standard write frames and validates preset fields', () => {
