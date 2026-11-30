@@ -59,7 +59,7 @@ function decodePresetNames(input){
   if(anchor<0)continue;
   for(let slot=0;slot<5;slot++){
    const block=packet.slice(anchor+slot*80,anchor+slot*80+40);
-   if(!isValidNameBlock(block))continue;
+   if(!isValidNameBlock(block)){allNames.push('');continue;}
    let name='';
    for(let i=0;i<10;i++){
     const character=characterMap[block.slice(i*4,i*4+4)];
