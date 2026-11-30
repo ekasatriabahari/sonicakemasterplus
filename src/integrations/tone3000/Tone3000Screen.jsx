@@ -208,7 +208,7 @@ export default function Tone3000Screen({session,connection={}}){
    {uploadProgress!==null&&<View style={s.progressTrack}><View style={[s.progressFill,{width:(uploadProgress*100)+'%'}]}/></View>}
    {!connection.connected&&<Text style={s.hint}>Hubungkan Pocket Master dari tab Device untuk mengaktifkan transfer IR.</Text>}
   </View>
-  <Text style={s.footnote}>NAM disimpan sebagai file model untuk tahap validasi/konversi berikutnya. IR WAV perlu validasi dan konversi ke format slot Pocket Master sebelum transfer ke perangkat.</Text>
+  <Text style={s.footnote}>NAM divalidasi untuk arsitektur WaveNet yang didukung dan disimpan lokal; konversi ke profil perangkat masih tahap berikutnya. IR WAV diubah ke 44.1 kHz, mono, 512 taps saat proses transfer.</Text>
  </ScrollView>;
 }
 
