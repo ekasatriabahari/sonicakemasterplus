@@ -138,12 +138,15 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
           val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
           val isMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
             name.contains("midi", true) || name.contains("pocket", true) || name.contains("sonicake", true)
-          val item = Arguments.createMap()
-          item.putString("address", device.address)
-          item.putString("name", name)
-          item.putInt("rssi", result.rssi)
-          item.putBoolean("isMidi", isMidi)
-          emit("pocketMidiBleDevice", item)
+          // Only expose BLE MIDI devices to the pairing screen.
+          if (isMidi) {
+            val item = Arguments.createMap()
+            item.putString("address", device.address)
+            item.putString("name", name)
+            item.putInt("rssi", result.rssi)
+            item.putBoolean("isMidi", true)
+            emit("pocketMidiBleDevice", item)
+          }
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
