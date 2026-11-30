@@ -115,7 +115,7 @@ function effectsFromPresetDump(input){
     for(let n=0;n<encoded.length;n+=2){const hi=parseInt(encoded[n],16),lo=parseInt(encoded[n+1],16);if(hi>15||lo>15)return;decoded.push((hi<<4)|lo);}
     const payload=decoded.slice(4);
     if(payload[0]!==0x11||payload[1]!==0x47||payload.length<10)return;
-    const commandModule=(payload[2]|(payload[3]<<8)|(payload[4]<<16)|(payload[5]<<24))>>>0,hardwareId=(payload[6]|(payload[7]<<8)|(payload[8]<<16)|(payload[9]<<24))>>>0;
+    const commandModule=(payload[2]|(payload[3]<<8)|(payload[4]<<16)|(payload[5]<<24))>>>0,effectOffset=payload.length>=14?10:6,hardwareId=(payload[effectOffset]|(payload[effectOffset+1]<<8)|(payload[effectOffset+2]<<16)|(payload[effectOffset+3]<<24))>>>0;
     if(commandModule===Number(moduleId))effectMap[moduleId+':'+hardwareId]=Number(appId);
    });
   });
