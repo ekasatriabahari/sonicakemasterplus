@@ -90,20 +90,20 @@ function effectsFromPresetDump(hex){
 }
 
 function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragMove,scrollOffsetRef,locked=false}){
- const [dragging,setDragging]=useState(false),[dragX,setDragX]=useState(0);
+ const [dragging,setDragging]=useState(false),[dragX,setDragX]=useState(0),[dragY,setDragY]=useState(0);
  const latest=useRef({index,count,onMove,onDragMove,scrollOffsetRef});latest.current={index,count,onMove,onDragMove,scrollOffsetRef,locked};
  const startScrollOffset=useRef(0),pan=useRef(null);
  if(!pan.current)pan.current=PanResponder.create({
   onStartShouldSetPanResponder:()=>!latest.current.locked,
   onMoveShouldSetPanResponder:()=>!latest.current.locked,
   onPanResponderGrant:()=>{setDragging(true);startScrollOffset.current=latest.current.scrollOffsetRef.current;},
-  onPanResponderMove:(_,g)=>{setDragX(g.dx);latest.current.onDragMove(g.moveX);},
-  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);const current=latest.current;const totalDx=g.dx+current.scrollOffsetRef.current-startScrollOffset.current;const shift=Math.round(totalDx/76)+Math.round(g.dy/122)*5;if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
-  onPanResponderTerminate:()=>{setDragging(false);setDragX(0);},
+  onPanResponderMove:(_,g)=>{setDragX(g.dx);setDragY(g.dy);latest.current.onDragMove(g.moveX);},
+  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);setDragY(0);const current=latest.current;const totalDx=g.dx+current.scrollOffsetRef.current-startScrollOffset.current;const shift=Math.round(totalDx/76)+Math.round(g.dy/122)*5;if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
+  onPanResponderTerminate:()=>{setDragging(false);setDragX(0);setDragY(0);},
   onPanResponderTerminationRequest:()=>false
  });
  const movable=movableModules.includes(item.moduleId);
- return <View style={[s.blockWrap,selected&&s.blockWrapSelected,dragging&&s.blockDragging,{transform:[{translateX:dragging?dragX:0},{scale:dragging?1.035:1}]}]}>
+ return <View style={[s.blockWrap,selected&&s.blockWrapSelected,dragging&&s.blockDragging,{transform:[{translateX:dragging?dragX:0},{translateY:dragging?dragY:0},{scale:dragging?1.035:1}]}]}>
   <Pressable disabled={locked} onPress={()=>onSelect(item.id)} style={[s.block,locked&&s.lockedBlock]}>
    <View style={s.blockTop}><View style={[s.fxIcon,{backgroundColor:item.color+'20',borderColor:item.color+'60'}]}><item.icon size={20} color={item.color} strokeWidth={2.2}/></View><Pressable disabled={locked} hitSlop={8} onPress={()=>onToggle(item.id)} style={[s.toggle,{backgroundColor:item.enabled?C.green:C.line},locked&&{opacity:0.35}]}><View style={[s.toggleDot,item.enabled&&{alignSelf:'flex-end'}]}/></Pressable></View>
    <Text numberOfLines={1} style={s.fxName}>{item.name}</Text><Text style={[s.fxType,{color:item.color}]}>{item.module}</Text>
