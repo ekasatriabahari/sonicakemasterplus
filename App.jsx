@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Activity, AudioWaveform, Zap, Guitar, SlidersHorizontal, Waves, Clock3, Droplets, GripVertical, X, Save, Star, ChevronLeft, ChevronRight, ArrowRight, ArrowLeft, ArrowDown, ArrowUpRight, Sparkles, Plus, Library, CheckCircle2, Circle, Lock} from 'lucide-react-native';
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
-import {getEffectChoices, getEffectDefinition, decodeSelectedEffects, decodeParameterValues} from './src/data/effectCatalog';
+import {getEffectChoices, getEffectDefinition, getEffectSignatureMap, EFFECTS, PARAMETER_LOCATIONS, PARAMETER_VALUE_LOOKUP} from './src/data/effectCatalog';
 import characterMap from './src/data/character_map.json';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
 import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
@@ -32,25 +32,34 @@ const starter=moduleSpecs.map(spec=>{
 });
 const presetData=[...Array.from({length:50},(_,i)=>({code:`F${String(i+1).padStart(2,'0')}`,bank:'factory',name:`Factory preset F${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'})),...Array.from({length:50},(_,i)=>({code:`P${String(i+1).padStart(2,'0')}`,bank:'user',name:`User preset P${String(i+1).padStart(2,'0')}`,description:'Connect device to read the actual preset name'}))];
 const tabs=[['Presets',Library],['Editor',SlidersHorizontal],['Library',Library],['Device',AudioWaveform]];
-function decodePresetNames(frameHex){
- let payload=String(frameHex).toUpperCase();
- if(payload.startsWith('8080F0'))payload=payload.slice(6);else if(payload.startsWith('F0'))payload=payload.slice(2);
- if(payload.endsWith('F7'))payload=payload.slice(0,-2);
- const names={};
- for(let i=0;i<100;i++){
-  const start=(20+40*i)*2,block=payload.slice(start,start+40);
-  if(block.length!==40)continue;
-  let padding=false,hasChar=false,name='',valid=true;
-  for(let j=0;j<10;j++){
-   const code=block.slice(j*4,j*4+4);
-   if(padding){if(code!=='0000'){valid=false;break;}continue;}
-   if(!Object.prototype.hasOwnProperty.call(characterMap,code)){valid=false;break;}
-   const character=characterMap[code];
-   if(character==null){padding=true;continue;}
-   hasChar=true;name+=character;
+function decodePresetNames(input){
+ const frames=Array.isArray(input)?input:[input];
+ const decoded=[];
+ for(const frameValue of frames){
+  let frame=String(frameValue||'').toUpperCase();
+  if(frame.startsWith('8080F0'))frame=frame.slice(6);
+  else if(frame.startsWith('F0'))frame=frame.slice(2);
+  if(frame.endsWith('F7'))frame=frame.slice(0,-2);
+  for(let offset=0;offset+40<=frame.length;){
+   const block=frame.slice(offset,offset+40);
+   let padding=false,hasChar=false,name='',valid=true;
+   for(let j=0;j<10;j++){
+    const code=block.slice(j*4,j*4+4);
+    if(padding){if(code!=='0000'){valid=false;break;}continue;}
+    if(!Object.prototype.hasOwnProperty.call(characterMap,code)){valid=false;break;}
+    const character=characterMap[code];
+    if(character==null){padding=true;continue;}
+    hasChar=true;name+=character;
+   }
+   if(valid&&hasChar){decoded.push(name);offset+=40;}
+   else offset+=4;
   }
-  if(valid&&hasChar){const number=i%50+1;const code=(i<50?'P':'F')+String(number).padStart(2,'0');names[code]=name;}
  }
+ const names={};
+ decoded.slice(0,100).forEach((name,i)=>{
+  const code=(i<50?'P':'F')+String(i%50+1).padStart(2,'0');
+  names[code]=name;
+ });
  return names;
 }
 function decodePresetStructure(hex){
@@ -77,8 +86,32 @@ function decodePresetStructure(hex){
   return {chainOrder:ids.map(id=>moduleSpecs.find(spec=>spec.moduleId===id).module),moduleStates};
  }catch{return fallback;}
 }
-function effectsFromPresetDump(hex){
- const selected=decodeSelectedEffects(hex),values=decodeParameterValues(hex,selected),state=decodePresetStructure(hex);
+function effectsFromPresetDump(input){
+ const frames=Array.isArray(input)?input:[input];
+ if(!frames.length)return starter;
+ const selectedFrame=frames.length>1?frames[1]:frames[0];
+ const selectedBytes=String(selectedFrame||'').toUpperCase().match(/.{2}/g)||[];
+ const selected={0:1};
+ for(const [moduleId,spec] of Object.entries(getEffectSignatureMap())){
+  const signature=selectedBytes.slice(spec.offset,spec.offset+spec.length).join('');
+  const effectId=spec.signatureToEffectId[signature];
+  if(effectId!==undefined)selected[moduleId]=effectId;
+ }
+ const values={};
+ for(const [moduleIdText,effectId] of Object.entries({0:1,...selected})){
+  const moduleId=Number(moduleIdText),definition=EFFECTS[effectId];
+  if(!definition)continue;
+  const moduleValues={};
+  for(const parameter of definition.alg||[]){
+   const location=PARAMETER_LOCATIONS[`${moduleId}_${parameter.algId}`];
+   const packet=location?(String(frames[location.p]||'').toUpperCase().match(/.{2}/g)||[]):[];
+   if(!location||packet.length<location.o+6)continue;
+   const block=packet.slice(location.o,location.o+6).join('');
+   if(Object.prototype.hasOwnProperty.call(PARAMETER_VALUE_LOOKUP,block))moduleValues[parameter.algId]=PARAMETER_VALUE_LOOKUP[block];
+  }
+  values[moduleId]=moduleValues;
+ }
+ const state=decodePresetStructure(frames[0]);
  const byId=new Map(moduleSpecs.map(spec=>{
   const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=getEffectDefinition(effectId);
   const effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
@@ -150,7 +183,7 @@ export default function App(){
  const [hasSkipped,setHasSkipped]=useState(false);
  const locked=!deviceState.connected;
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(previous=>({...previous,...state}));if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const dump=state.initializationData?.presetNames;if(dump){const names=decodePresetNames(dump);if(Object.keys(names).length)setPresetNames(names);}}},onMessage:message=>{if(message.type==='PRESET_MODIFIED')setDirty(true);if(message.type==='PRESET_SAVED')setDirty(false);if(message.type==='DATA'&&message.hex?.substring(24,30)==='020403'){const slotIndex=parseInt(message.hex.slice(30,32),16)*16+parseInt(message.hex.slice(32,34),16);if(slotIndex<100){setPresetBank(slotIndex<50?'user':'factory');setPresetIndex(slotIndex%50);setDirty(false);sessionRef.current.requestPresetState().catch(()=>{});}}if(message.type==='DATA'&&message.hex?.substring(22,30)==='01020401')setEffects(effectsFromPresetDump(message.hex));}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(previous=>({...previous,...state}));if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const data=state.initializationData||{};const names=decodePresetNames(data.presetNames||[]);if(Object.keys(names).length)setPresetNames(names);if(data.currentPreset){const first=parseInt(data.currentPreset.slice(30,32),16),second=parseInt(data.currentPreset.slice(32,34),16),index=parseInt(first.toString(16)+second.toString(16),16);if(index>=0&&index<100){setPresetBank(index<50?'user':'factory');setPresetIndex(index%50);}}if(data.presetState?.length)setEffects(effectsFromPresetDump(data.presetState));}},onMessage:message=>{if(message.type==='PRESET_MODIFIED')setDirty(true);if(message.type==='PRESET_SAVED')setDirty(false);}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[presetNames,setPresetNames]=useState({}),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false),[saveOpen,setSaveOpen]=useState(false),[saveName,setSaveName]=useState(''),[saveSlot,setSaveSlot]=useState(1),[saving,setSaving]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
@@ -194,7 +227,7 @@ export default function App(){
  const changePreset=d=>selectPreset(presetBank,(presetIndex+d+50)%50);
  const toggleModule=id=>{const item=effects.find(x=>x.id===id);if(!item)return;const enabled=!item.enabled;update(id,{enabled});if(sessionRef.current?.connected)PocketMasterCommands.setModuleState(sessionRef.current,item.moduleId,enabled).catch(error=>Alert.alert('Bypass not confirmed',error.message||'Device did not confirm module state.'));};
  const changeParameter=(index,value)=>{const values=selected.values.map((n,j)=>index===j?value:n);update(selected.id,{values});const parameter=selected.parameterDefs?.[index];if(sessionRef.current?.connected&&parameter)PocketMasterCommands.setParameter(sessionRef.current,selected.moduleId,parameter.algId,value).catch(error=>Alert.alert('Parameter not confirmed',error.message||'Device did not confirm parameter value.'));};
- const saveCurrentPreset=async()=>{if(!sessionRef.current?.connected)return;const name=saveName.trim();if(!name){Alert.alert('Preset name required','Enter a name for this User preset.');return;}setSaving(true);try{await PocketMasterCommands.savePreset(sessionRef.current,saveSlot,name);const code='P'+String(saveSlot).padStart(2,'0');setPresetBank('user');setPresetIndex(saveSlot-1);setPresetNames(old=>({...old,[code]:name}));setDirty(false);setSaveOpen(false);try{await new Promise(resolve=>setTimeout(resolve,600));await PocketMasterCommands.selectPreset(sessionRef.current,code,'user');await new Promise(resolve=>setTimeout(resolve,300));const dump=await sessionRef.current.requestPresetState(3000);if(dump)setEffects(effectsFromPresetDump(dump));const namesDump=await sessionRef.current.requestPresetNames(4000);if(namesDump){const names=decodePresetNames(namesDump);if(Object.keys(names).length)setPresetNames(names);}}catch(refreshError){Alert.alert('Preset saved','The preset was saved, but the device view could not be fully refreshed. Reconnect or select the slot again.');}}catch(error){Alert.alert('Save failed',error.message||'Pocket Master did not confirm the save.');}finally{setSaving(false);}};
+ const saveCurrentPreset=async()=>{if(!sessionRef.current?.connected)return;const name=saveName.trim();if(!name){Alert.alert('Preset name required','Enter a name for this User preset.');return;}setSaving(true);try{await PocketMasterCommands.savePreset(sessionRef.current,saveSlot,name);const code='P'+String(saveSlot).padStart(2,'0');setPresetBank('user');setPresetIndex(saveSlot-1);setPresetNames(old=>({...old,[code]:name}));setDirty(false);setSaveOpen(false);try{await new Promise(resolve=>setTimeout(resolve,600));await PocketMasterCommands.selectPreset(sessionRef.current,code,'user');await new Promise(resolve=>setTimeout(resolve,300));const dump=await sessionRef.current.requestPresetState(3000);if(dump?.length)setEffects(effectsFromPresetDump(dump));const namesDump=await sessionRef.current.requestPresetNames(10000);if(namesDump?.length){const names=decodePresetNames(namesDump);if(Object.keys(names).length)setPresetNames(names);}}catch(refreshError){Alert.alert('Preset saved','The preset was saved, but the device view could not be fully refreshed. Reconnect or select the slot again.');}}catch(error){Alert.alert('Save failed',error.message||'Pocket Master did not confirm the save.');}finally{setSaving(false);}};
  const disconnect=()=>sessionRef.current?.disconnect().catch(e=>Alert.alert('Disconnect failed',e.message||'Unable to disconnect'));
  const skipDevice=()=>{setHasSkipped(true);setTab('Editor');};
  const renderChainRow=(items,reverse=false,offset=0)=><View style={[s.chainRow,reverse&&s.chainRowReverse]}>{items.map((item,visualIndex)=>{
