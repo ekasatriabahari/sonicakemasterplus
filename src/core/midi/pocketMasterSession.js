@@ -1,4 +1,3 @@
-import {NativeEventEmitter} from 'react-native';
 import {TransactionQueue, waitForMessage} from './transactionQueue';
 import {
   subscribeMidiData,
@@ -6,9 +5,9 @@ import {
   sendMidiBytes,
   disconnectMidi,
 } from './pocketMidiNative';
-import {classifyInboundMessage} from '../protocol/inboundMessage';
+import {classifyInbound} from '../protocol/inboundMessage';
 import {usbFrameToWire, bleFrameToWire, bleNotificationToUsbStyle} from '../protocol/framing';
-import {bytesToHex, hexToBytes} from '../protocol/hex';
+import {bytesToHex} from '../protocol/hex';
 import {MultiPacketReassembler} from '../protocol/multiPacketReassembler';
 
 export class PocketMasterSession {
@@ -21,10 +20,17 @@ export class PocketMasterSession {
     this.queue = new TransactionQueue();
     this.reassembler = new MultiPacketReassembler();
     this.listeners = [];
-    this.inbound = new NativeEventEmitter();
+    this.messageListeners = new Set();
+    this.messageBus = {
+      addListener: callback => {
+        this.messageListeners.add(callback);
+        return {remove: () => this.messageListeners.delete(callback)};
+      },
+    };
   }
 
   attach() {
+    if (this.listeners.length) return;
     this.listeners.push(subscribeMidiData(event => this.handleData(event)));
     this.listeners.push(subscribeConnection(event => {
       this.connected = event.state === 'connected';
@@ -37,14 +43,14 @@ export class PocketMasterSession {
   handleData(event) {
     const raw = Uint8Array.from(event.bytes || []);
     const normalized = event.transport === 'ble' ? bleNotificationToUsbStyle(raw) : raw;
-    const hex = bytesToHex(normalized);
-    const packet = this.reassembler.push(normalized);
-    const completeHex = packet ? bytesToHex(packet) : hex;
-    const message = classifyInboundMessage(completeHex);
-    if (message) {
-      this.onMessage(message);
-      if (message.type === 'PRESET_MODIFIED' || message.type === 'PRESET_SAVED') this.onPresetChanged(message);
-    }
+    if (!normalized.length || normalized[0] !== 0xf0) return;
+    const assembled = this.reassembler.addPacket(normalized);
+    if (assembled == null) return;
+    const message = classifyInbound(assembled);
+    if (message.type === 'MALFORMED') return;
+    this.messageListeners.forEach(callback => callback(message));
+    this.onMessage(message);
+    if (message.type === 'PRESET_MODIFIED' || message.type === 'PRESET_SAVED') this.onPresetChanged(message);
   }
 
   setTransport(transport) {
@@ -57,16 +63,18 @@ export class PocketMasterSession {
     return sendMidiBytes(bytes);
   }
 
-  async transact(frameHex, selector, timeoutMs = 1200) {
-    return this.queue.run(async () => waitForMessage(
-      {addListener: callback => {
-        const subscription = this.messageBus.addListener(callback);
-        return subscription;
-      }},
+  async sendAndWait(frameHex, selector, timeoutMs = 1200) {
+    return this.queue.run(() => waitForMessage(
+      this.messageBus,
       () => this.sendFrame(frameHex),
       selector,
       timeoutMs,
     ));
+  }
+
+  async sendAndWaitForAck(frameHex, timeoutMs = 1200) {
+    const message = await this.sendAndWait(frameHex, item => item.type === 'ACK' ? item : null, timeoutMs);
+    return Boolean(message);
   }
 
   async disconnect() {
@@ -74,12 +82,14 @@ export class PocketMasterSession {
     await disconnectMidi();
     this.connected = false;
     this.transport = null;
+    this.reassembler.reset();
     this.onState({connected: false, state: 'disconnected'});
   }
 
   dispose() {
     this.listeners.forEach(listener => listener.remove());
     this.listeners = [];
+    this.messageListeners.clear();
     this.disconnect().catch(() => {});
   }
 }
