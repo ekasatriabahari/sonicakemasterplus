@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import RNFS from 'react-native-fs';
+import {Download} from 'lucide-react-native';
 import {buildIrUploadFrames} from '../../core/ir/irUpload';
 import {decodeUserNames} from '../../data/presetCodec';
 import {disconnectTone3000, getTone3000Connection, handleTone3000Redirect, startTone3000Login} from './Tone3000Auth';
