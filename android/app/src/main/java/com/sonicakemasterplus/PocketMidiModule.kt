@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
@@ -128,25 +129,40 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
       scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
           val device = result.device
-          // Prefer the advertised local name from the scan record. Accessing
-          // BluetoothDevice.name first can throw without BLUETOOTH_CONNECT on
-          // Android 12+, causing the useful advertised name to be discarded.
+          // BLE names may arrive in the scan response, not the first
+          // advertisement. Use active low-latency scanning and refresh the
+          // row whenever Android delivers a later result for the same address.
           val advertisedName = result.scanRecord?.deviceName?.trim()?.takeIf { it.isNotEmpty() }
-          val bondedName = try { device.name?.trim()?.takeIf { it.isNotEmpty() } } catch (_: SecurityException) { null }
-          val name = advertisedName ?: bondedName ?: "BLE MIDI • ${device.address.takeLast(5)}"
+          val systemName = try { device.name?.trim()?.takeIf { it.isNotEmpty() } } catch (_: SecurityException) { null }
+          val name = advertisedName ?: systemName ?: "Perangkat BLE • ${device.address.takeLast(5)}"
           val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
-          val looksLikeMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
+          val isMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
             name.contains("midi", true) || name.contains("pocket", true) || name.contains("sonicake", true)
-          if (looksLikeMidi) {
-            val item = Arguments.createMap()
-            item.putString("address", device.address)
-            item.putString("name", name)
-            item.putInt("rssi", result.rssi)
-            emit("pocketMidiBleDevice", item)
-          }
+          val item = Arguments.createMap()
+          item.putString("address", device.address)
+          item.putString("name", name)
+          item.putInt("rssi", result.rssi)
+          item.putBoolean("isMidi", isMidi)
+          emit("pocketMidiBleDevice", item)
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+          results.forEach { onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, it) }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+          val item = Arguments.createMap()
+          item.putString("state", "scan_failed")
+          item.putInt("errorCode", errorCode)
+          emit("pocketMidiConnection", item)
         }
       }
-      scanner.startScan(scanCallback)
+      val settings = ScanSettings.Builder()
+        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+        .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+        .setReportDelay(0L)
+        .build()
+      scanner.startScan(null, settings, scanCallback)
       promise.resolve(true)
     } catch (error: Exception) {
       promise.reject("BLE_SCAN_FAILED", error)
