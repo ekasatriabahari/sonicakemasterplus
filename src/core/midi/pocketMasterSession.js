@@ -77,6 +77,79 @@ export class PocketMasterSession {
     return Boolean(message);
   }
 
+  async requestDataFrame(frameHex, timeoutMs = 1200) {
+    return this.queue.run(() => waitForMessage(
+      this.messageBus,
+      () => this.sendFrame(frameHex),
+      item => item.type === 'DATA' ? item : null,
+      timeoutMs,
+    ));
+  }
+
+  async enterEditSession(timeoutMs = 1500) {
+    const response = await this.requestDataFrame('8080F0050900010000000201020300F7', timeoutMs);
+    return response?.hex || null;
+  }
+
+  async requestUserNames(kind = 'ir', timeoutMs = 1500) {
+    const frame = kind === 'clone'
+      ? '8080F0030500010000000201020204F7'
+      : '8080F0020900010000000201020200F7';
+    const response = await this.requestDataFrame(frame, timeoutMs);
+    return response?.hex || null;
+  }
+
+  async requestPresetState(timeoutMs = 1500) {
+    const response = await this.requestDataFrame('8080F0000900010000000201020401F7', timeoutMs);
+    return response?.hex || null;
+  }
+
+  async uploadChunks({chunks, context = 'ir', commitSignature, onProgress, ackTimeoutMs = 1200, ackRetries = 10, commitTimeoutMs = 6000}) {
+    if (!Array.isArray(chunks) || chunks.length === 0) throw new Error('Upload contains no SysEx chunks');
+    const contextFrame = context === 'clone'
+      ? '8080F0030500010000000201020204F7'
+      : '8080F0020900010000000201020200F7';
+    return this.queue.run(async () => {
+      const contextReply = await waitForMessage(
+        this.messageBus,
+        () => this.sendFrame(contextFrame),
+        item => item.type === 'DATA' ? item : null,
+        1800,
+      );
+      if (!contextReply) throw new Error('Device did not enter the upload context');
+
+      for (let index = 0; index < chunks.length; index += 1) {
+        let acknowledged = false;
+        for (let attempt = 0; attempt < ackRetries && !acknowledged; attempt += 1) {
+          const ack = await waitForMessage(
+            this.messageBus,
+            () => this.sendFrame(chunks[index]),
+            item => item.type === 'ACK' ? item : null,
+            ackTimeoutMs,
+          );
+          acknowledged = Boolean(ack);
+        }
+        if (!acknowledged) return 'noAck';
+        if (onProgress) onProgress(index + 1, chunks.length);
+      }
+
+      const commit = await waitForMessage(
+        this.messageBus,
+        () => Promise.resolve(),
+        item => item.type === 'DATA' && item.hex.includes(commitSignature) ? item : null,
+        commitTimeoutMs,
+      );
+      const refresh = await waitForMessage(
+        this.messageBus,
+        () => this.sendFrame(contextFrame),
+        item => item.type === 'DATA' ? item : null,
+        1800,
+      );
+      if (!refresh) this.onMessage({type: 'WARNING', detail: 'Upload completed but slot names could not be refreshed'});
+      return commit ? 'committed' : 'notCommitted';
+    });
+  }
+
   async disconnect() {
     this.queue.close();
     await disconnectMidi();
