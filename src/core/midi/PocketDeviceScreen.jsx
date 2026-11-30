@@ -68,7 +68,7 @@ export default function PocketDeviceScreen({session,connection={}}){
  const DeviceRow=({device,kind})=>{
   const canConnect=kind==='USB'||device.isMidi!==false;
   return <View style={s.deviceRow}>
-  <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}>{kind==='USB'?<Cable size={19} color={C.blue}/>:<Bluetooth size={19} color={C.purple}/ >}</View>
+  <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}>{kind==='USB'?<Cable size={19} color={C.blue}/>:<Bluetooth size={19} color={C.purple}/>}</View>
   <View style={{flex:1,minWidth:0}}>
    <Text numberOfLines={1} style={s.deviceName}>{device.name||'MIDI device'}</Text>
    <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':(canConnect?'BLE MIDI':'BLUETOOTH DEVICE')+' · '+device.address}</Text>
