@@ -88,7 +88,8 @@ export class PocketMasterSession {
 
   async sendFrame(frameHex) {
     if (!this.connected) throw new Error('Pocket Master is not connected');
-    // Android MidiManager already applies BLE-MIDI packetization; send plain SysEx on both transports.\n    const bytes = usbFrameToWire(frameHex);
+    // Android MidiManager already applies BLE-MIDI packetization; send plain SysEx on both transports.
+    const bytes = usbFrameToWire(frameHex);
     return sendMidiBytes(bytes);
   }
 
