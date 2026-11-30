@@ -54,7 +54,7 @@ export class PocketMasterSession{
  }
  setTransport(v){this.transport=v;}
  async sendFrame(hex){if(!this.connected)throw new Error('Pocket Master is not connected');return sendMidiBytes(nativeMidiFrameToWire(hex));}
- async sendAndWait(frame,selector,timeout=5000){return this.queue.run(()=>waitForMessage(this.messageBus,()=>this.sendFrame(frame),selector,timeout));}
+ async sendAndWait(frame,selector,timeout=5000){return this.queue.run(()=>{this.reassembler.reset();return waitForMessage(this.messageBus,()=>this.sendFrame(frame),selector,timeout);});}
  async sendAndWaitForAck(frame,timeout=1200){const message=await this.sendAndWait(frame,item=>item.type==='ACK'?item:null,timeout);return Boolean(message);}
  async requestUserNames(kind='ir',timeout=8000){const r=await this.sendAndWait(kind==='clone'?CLONE:IR,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
  async requestGlobalSettings(timeout=8000){const r=await this.sendAndWait(GLOBAL,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
@@ -65,6 +65,7 @@ export class PocketMasterSession{
   if(!Array.isArray(chunks)||!chunks.length)throw new Error('Upload contains no SysEx chunks');
   const contextFrame=context==='clone'?CLONE:IR;
   return this.queue.run(async()=>{
+   this.reassembler.reset();
    const ready=await waitForMessage(this.messageBus,()=>this.sendFrame(contextFrame),m=>m.type==='DATA'?m:null,5000);if(!ready)throw new Error('Device did not enter upload context');
    for(let n=0;n<chunks.length;n++){let ack=false;for(let attempt=0;attempt<ackRetries&&!ack;attempt++)ack=Boolean(await waitForMessage(this.messageBus,()=>this.sendFrame(chunks[n]),m=>m.type==='ACK'?m:null,ackTimeoutMs));if(!ack)return 'noAck';onProgress?.(n+1,chunks.length);}
    const committed=await waitForMessage(this.messageBus,()=>Promise.resolve(),m=>m.type==='DATA'&&m.hex.includes(commitSignature)?m:null,commitTimeoutMs);
