@@ -6,7 +6,7 @@ import {
   disconnectMidi,
 } from './pocketMidiNative';
 import {classifyInbound} from '../protocol/inboundMessage';
-import {usbFrameToWire, bleFrameToWire, bleNotificationToUsbStyle} from '../protocol/framing';
+import {usbFrameToWire, bleNotificationToUsbStyle} from '../protocol/framing';
 import {bytesToHex} from '../protocol/hex';
 import {MultiPacketReassembler} from '../protocol/multiPacketReassembler';
 
@@ -59,7 +59,7 @@ export class PocketMasterSession {
 
   async sendFrame(frameHex) {
     if (!this.connected) throw new Error('Pocket Master is not connected');
-    const bytes = this.transport === 'ble' ? bleFrameToWire(frameHex) : usbFrameToWire(frameHex);
+    // Android MidiManager already applies BLE-MIDI packetization; send plain SysEx on both transports.\n    const bytes = usbFrameToWire(frameHex);
     return sendMidiBytes(bytes);
   }
 
