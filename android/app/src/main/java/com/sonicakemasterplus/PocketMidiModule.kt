@@ -13,6 +13,7 @@ import android.media.midi.MidiReceiver
 import android.os.Handler
 import android.os.Looper
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -200,10 +201,26 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
       }
       stopBleScanInternal()
       disconnectInternal()
+      state("connecting", "ble")
       val device: BluetoothDevice = adapter.getRemoteDevice(address)
+      val completed = AtomicBoolean(false)
+      val timeout = Runnable {
+        if (completed.compareAndSet(false, true)) {
+          disconnectInternal()
+          state("connection_failed", "BLE MIDI connection timed out")
+          promise.reject("BLE_MIDI_OPEN_TIMEOUT", "Pocket Master tidak merespons proses koneksi BLE dalam 15 detik. Pastikan perangkat tidak sedang terhubung ke aplikasi lain, lalu coba lagi.")
+        }
+      }
+      mainHandler.postDelayed(timeout, 15000L)
       midiManager.openBluetoothDevice(device, { opened ->
+        if (!completed.compareAndSet(false, true)) {
+          try { opened?.close() } catch (_: Exception) {}
+          return@openBluetoothDevice
+        }
+        mainHandler.removeCallbacks(timeout)
         if (opened == null) {
-          promise.reject("BLE_MIDI_OPEN_FAILED", "Android could not open the BLE MIDI device")
+          state("connection_failed", "Android returned no BLE MIDI device")
+          promise.reject("BLE_MIDI_OPEN_FAILED", "Android gagal membuka Pocket Master sebagai perangkat BLE-MIDI. Putuskan koneksi Bluetooth dari aplikasi lain lalu coba lagi.")
           return@openBluetoothDevice
         }
         try {
@@ -218,14 +235,17 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
               }
             })
           }
+          if (outputPort == null) throw IllegalStateException("BLE MIDI device has no device-to-app output port; two-way MIDI communication is unavailable")
           state("connected", "ble")
           promise.resolve(true)
         } catch (error: Exception) {
           disconnectInternal()
+          state("connection_failed", error.message)
           promise.reject("BLE_MIDI_PORT_FAILED", error)
         }
       }, mainHandler)
     } catch (error: Exception) {
+      state("connection_failed", error.message)
       promise.reject("BLE_MIDI_CONNECT_FAILED", error)
     }
   }
