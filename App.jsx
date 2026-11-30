@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Activity, AudioWaveform, Zap, Guitar, SlidersHorizontal, Waves, Clock3, Droplets, GripVertical, X, Save, Star, ChevronLeft, ChevronRight, ArrowRight, ArrowUpRight, Sparkles, Plus, Library, CheckCircle2, Circle, Lock} from 'lucide-react-native';
-import {Alert, Dimensions, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
+import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
@@ -70,8 +70,7 @@ export default function App(){
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
  const currentPreset=presetData.find(item=>item.code===currentPresetCode);
- const chainScrollRef=useRef(null),scrollOffsetRef=useRef(0),chainWidthRef=useRef(Dimensions.get('window').width),chainContentWidthRef=useRef(1200);
- const autoScrollChain=moveX=>{const edge=58,max=Math.max(0,chainContentWidthRef.current-chainWidthRef.current);let next=scrollOffsetRef.current;if(moveX>chainWidthRef.current-edge)next=Math.min(max,next+12);else if(moveX<edge)next=Math.max(0,next-12);if(next!==scrollOffsetRef.current){scrollOffsetRef.current=next;chainScrollRef.current?.scrollTo({x:next,animated:false});}};
+ const scrollOffsetRef=useRef(0);
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
  const move=(from,to)=>{
