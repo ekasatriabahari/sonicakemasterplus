@@ -89,6 +89,31 @@ function decodePresetStructure(hex){
 function effectsFromPresetDump(input){
  const frames=Array.isArray(input)?input:[input];
  if(!frames.length)return starter;
+ const frame=String(frames[0]||'').toUpperCase();
+ // Modern Pocket Master live-buffer response: 12 41 followed by a 474-byte TLV body.
+ if(frame.startsWith('8080F01241')&&frame.endsWith('F7')){
+  const hex=frame.slice(10,-2),bytes=hex.match(/.{2}/g)||[],fields={};
+  const u16=(at)=>parseInt(bytes[at+1]+bytes[at],16);
+  const u32=(at)=>parseInt(bytes[at+3]+bytes[at+2]+bytes[at+1]+bytes[at],16)>>>0;
+  let offset=0;
+  while(offset+8<=bytes.length){
+   const section=u16(offset),field=u16(offset+2),length=u32(offset+4),valueStart=offset+8;
+   if(!Number.isFinite(length)||length<0||valueStart+length>bytes.length)break;
+   fields[section.toString(16).padStart(4,'0')+field.toString(16).padStart(4,'0')]=bytes.slice(valueStart,valueStart+length);
+   offset=valueStart+length;
+  }
+  const maskBytes=fields['00023001']||[];
+  const mask=maskBytes.length>=4?(parseInt(maskBytes[3]+maskBytes[2]+maskBytes[1]+maskBytes[0],16)>>>0):null;
+  const chain=fields['00023002']||[];
+  const orderedIds=chain.map(value=>parseInt(value,16)).filter((id,index)=>index<10&&Number.isInteger(id)&&id>=0&&id<=8);
+  const order=[...new Set(orderedIds)];
+  moduleSpecs.forEach(spec=>{if(!order.includes(spec.moduleId))order.push(spec.moduleId);});
+  const state={};
+  moduleSpecs.forEach(spec=>{state[spec.module]=mask===null?true:(mask&(1<<spec.moduleId))!==0;});
+  const byId=new Map(starter.map(item=>[item.moduleId,{...item,enabled:state[item.module]}]));
+  return order.map(id=>byId.get(id)).filter(Boolean);
+ }
+ // Compatibility fallback for legacy PocketEdit-style dumps.
  const selectedFrame=frames.length>1?frames[1]:frames[0];
  const selectedBytes=String(selectedFrame||'').toUpperCase().match(/.{2}/g)||[];
  const selected={0:1};
@@ -113,7 +138,7 @@ function effectsFromPresetDump(input){
  }
  const state=decodePresetStructure(frames[0]);
  const byId=new Map(moduleSpecs.map(spec=>{
-  const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=getEffectDefinition(effectId);
+  const effectId=selected[spec.moduleId]??spec.defaultEffect,definition=EFFECTS[effectId];
   const effect=definition?{id:effectId,...definition}:getEffectChoices(spec.moduleId)[0]||{id:spec.defaultEffect,name:spec.module,alg:[]};
   const item=toModuleItem(spec,effect),moduleValues=values[spec.moduleId]||{};
   return [spec.moduleId,{...item,enabled:state.moduleStates[spec.module]??true,values:item.parameterDefs.map(parameter=>moduleValues[parameter.algId]??parameter.defaultValue??0)}];
