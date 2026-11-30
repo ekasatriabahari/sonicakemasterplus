@@ -9,7 +9,7 @@ React Native (JavaScript) companion editor for the Sonicake Pocket Master.
 - Effect parameter panel and categorized Add Effect sheet.
 - Device, IR/NAM library, and Tone3000 entry screens.
 
-## Protocol foundation (implemented)
+## Pocket Master reference data (implemented)\n\n- Imported original command frames, effect definitions, model capabilities, parameter lookup tables, module map, and character map from SonicMaster.\n- Effect catalogue adapters resolve the actual effect IDs available in each Pocket Master module.\n- Preset-state, selected-effect, parameter, preset-name, and five-slot user-name decoders are ported to JavaScript.\n\n## Protocol foundation (implemented)
 
 - Strict hex/byte conversion and Sonicake nibble expansion/collapse.
 - CRC-8/SMBUS and CRC-16/MODBUS primitives.
