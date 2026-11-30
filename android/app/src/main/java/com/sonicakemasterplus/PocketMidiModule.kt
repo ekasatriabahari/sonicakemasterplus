@@ -214,6 +214,11 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
         }
       } else {
         sysexBuffer.write(value)
+        if (sysexBuffer.size() > 1000000) {
+          collectingSysEx = false
+          sysexBuffer.reset()
+          continue
+        }
         if (value == 0xf7) {
           val complete = sysexBuffer.toByteArray()
           collectingSysEx = false
