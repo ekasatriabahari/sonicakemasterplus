@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
+import {Alert, Dimensions, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
@@ -31,16 +31,16 @@ const starter=moduleSpecs.map(spec=>{
 const presetData=[['U01','Modern Rhythm','METAL / RHYTHM','Tight low end · High gain'],['U02','Lead Sustain','LEAD / AMBIENT','Smooth mids · Long sustain'],['U03','Clean Glass','CLEAN / CHORUS','Bright · Spacious'],['U04','Classic Crunch','ROCK / CRUNCH','Vintage British drive']];
 const tabs=[['Presets','▤'],['Editor','◈'],['Library','▣'],['Device','⌁']];
 
-function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove}){
+function EffectBlock({item,index,count,selected,onSelect,onToggle,onMove,onDragMove,scrollOffsetRef}){
  const [dragging,setDragging]=useState(false),[dragX,setDragX]=useState(0);
- const latest=useRef({index,count,onMove});latest.current={index,count,onMove};
- const pan=useRef(null);
+ const latest=useRef({index,count,onMove,onDragMove,scrollOffsetRef});latest.current={index,count,onMove,onDragMove,scrollOffsetRef};
+ const startScrollOffset=useRef(0),pan=useRef(null);
  if(!pan.current)pan.current=PanResponder.create({
   onStartShouldSetPanResponder:()=>true,
   onMoveShouldSetPanResponder:()=>true,
-  onPanResponderGrant:()=>setDragging(true),
-  onPanResponderMove:(_,g)=>setDragX(g.dx),
-  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);const current=latest.current;const shift=Math.round(g.dx/138);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
+  onPanResponderGrant:()=>{setDragging(true);startScrollOffset.current=latest.current.scrollOffsetRef.current;},
+  onPanResponderMove:(_,g)=>{setDragX(g.dx);latest.current.onDragMove(g.moveX);},
+  onPanResponderRelease:(_,g)=>{setDragging(false);setDragX(0);const current=latest.current;const totalDx=g.dx+current.scrollOffsetRef.current-startScrollOffset.current;const shift=Math.round(totalDx/133);if(shift)current.onMove(current.index,Math.max(0,Math.min(current.count-1,current.index+shift)));},
   onPanResponderTerminate:()=>{setDragging(false);setDragX(0);},
   onPanResponderTerminationRequest:()=>false
  });
@@ -65,6 +65,8 @@ export default function App(){
  if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(state);if(state.connected)setTab('Editor');else setTab('Device');}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
+ const chainScrollRef=useRef(null),scrollOffsetRef=useRef(0),chainWidthRef=useRef(Dimensions.get('window').width),chainContentWidthRef=useRef(1200);
+ const autoScrollChain=moveX=>{const edge=58,max=Math.max(0,chainContentWidthRef.current-chainWidthRef.current);let next=scrollOffsetRef.current;if(moveX>chainWidthRef.current-edge)next=Math.min(max,next+12);else if(moveX<edge)next=Math.max(0,next-12);if(next!==scrollOffsetRef.current){scrollOffsetRef.current=next;chainScrollRef.current?.scrollTo({x:next,animated:false});}};
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
  const move=(from,to)=>{
@@ -89,8 +91,8 @@ export default function App(){
     <View style={s.presetCard}><View style={s.presetAccent}/><View style={s.presetContent}><View style={s.presetTop}><View style={s.pill}><Text style={s.pillText}>USER PRESET</Text></View><Pressable onPress={()=>setFavorite(!favorite)}><Text style={[s.star,{color:favorite?C.green:C.muted}]}>{favorite?'★':'☆'}</Text></Pressable></View><View style={s.presetMain}><View style={s.presetNumber}><Text style={s.presetNumberText}>{presetData[preset][0]}</Text></View><View style={{flex:1}}><Text style={s.presetName}>{presetData[preset][1]}</Text><Text style={s.presetDetail}>{presetData[preset][3]}</Text></View><View style={s.arrows}><Pressable onPress={()=>changePreset(-1)} style={s.arrow}><Text style={s.arrowText}>‹</Text></Pressable><Pressable onPress={()=>changePreset(1)} style={s.arrow}><Text style={s.arrowText}>›</Text></Pressable></View></View><View style={s.presetFooter}><Text style={s.presetGenre}>{presetData[preset][2]}</Text><Text style={s.modified}>{dirty?'● UNSAVED':'✓ SYNCED'}</Text></View></View></View>
     <View style={s.sectionHead}><View><Text style={s.sectionTitle}>Signal chain</Text><Text style={s.sectionSub}>DRAG THE GRIP TO REORDER MOVABLE BLOCKS</Text></View><View style={s.count}><Text style={s.countText}>09 MODULES</Text></View></View>
     <View style={s.chainLegend}><View style={s.signalLine}/><Text style={s.legendText}>INPUT</Text><Text style={s.legendArrow}>→</Text><Text style={s.legendEnd}>OUTPUT</Text></View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chain}>
-     {effects.map((item,i)=><React.Fragment key={item.id}><EffectBlock item={item} index={i} count={effects.length} selected={item.id===selectedId} onSelect={setSelectedId} onToggle={id=>{const e=effects.find(x=>x.id===id);update(id,{enabled:!e.enabled});}} onMove={move}/>{i<effects.length-1&&<View style={s.connector}><View style={s.connectorLine}/><Text style={s.connectorArrow}>›</Text></View>}</React.Fragment>)}
+    <ScrollView ref={chainScrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chain} onLayout={event=>{chainWidthRef.current=event.nativeEvent.layout.width;}} onContentSizeChange={width=>{chainContentWidthRef.current=width;}} onScroll={event=>{scrollOffsetRef.current=event.nativeEvent.contentOffset.x;}} scrollEventThrottle={16}>
+     {effects.map((item,i)=><React.Fragment key={item.id}><EffectBlock item={item} index={i} count={effects.length} selected={item.id===selectedId} onSelect={setSelectedId} onToggle={id=>{const e=effects.find(x=>x.id===id);update(id,{enabled:!e.enabled});}} onMove={move} onDragMove={autoScrollChain} scrollOffsetRef={scrollOffsetRef}/>{i<effects.length-1&&<View style={s.connector}><View style={s.connectorLine}/><Text style={s.connectorArrow}>›</Text></View>}</React.Fragment>)}
     </ScrollView>
     <View style={s.chainFoot}><Text style={s.chainFootText}>Movable: NR · FX1 · FX2 · DLY · RVB</Text><Text style={s.activeCount}>{effects.filter(e=>e.enabled).length} ACTIVE</Text></View>
     {selected&&<View style={s.parameterCard}><View style={s.parameterHead}><View style={[s.parameterIcon,{backgroundColor:selected.color+'20'}]}><Text style={{fontSize:22,color:selected.color}}>{selected.icon}</Text></View><View style={{flex:1}}><Text style={s.parameterTitle}>{selected.name}</Text><Text style={[s.parameterSub,{color:selected.color}]}>{selected.module} MODULE · SLOT {String(effects.findIndex(e=>e.id===selected.id)+1).padStart(2,'0')}</Text></View><Pressable onPress={()=>update(selected.id,{enabled:!selected.enabled})} style={[s.bypass,selected.enabled&&s.bypassOn]}><Text style={[s.bypassText,selected.enabled&&{color:C.green}]}>{selected.enabled?'ON':'BYPASSED'}</Text></Pressable></View><View style={s.divider}/><View style={s.params}>{selected.labels.map((label,i)=><Param key={label} label={label} value={selected.values[i]} unit={selected.units[i]} color={selected.color} onChange={v=>update(selected.id,{values:selected.values.map((n,j)=>i===j?v:n)})}/>)}</View><View style={s.paramFooter}><Text style={s.paramFooterText}>MODULE PARAMETERS</Text><Pressable onPress={()=>setAddOpen(true)}><Text style={s.changeType}>CHANGE MODEL ↗</Text></Pressable></View></View>}
