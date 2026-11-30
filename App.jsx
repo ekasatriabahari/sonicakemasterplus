@@ -1,8 +1,10 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Alert, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {getEffectChoices, getEffectDefinition} from './src/data/effectCatalog';
 import Tone3000Screen from './src/integrations/tone3000/Tone3000Screen';
+import PocketDeviceScreen from './src/core/midi/PocketDeviceScreen';
+import {PocketMasterSession} from './src/core/midi/pocketMasterSession';
 
 const C={bg:'#090B0D',panel:'#121619',panel2:'#191F23',line:'#252D31',text:'#F3F5F4',muted:'#879398',green:'#B7F34A',greenDark:'#273719',orange:'#F3A65A',blue:'#78B9FF',purple:'#B99AFF'};
 const moduleSpecs=[
@@ -60,6 +62,10 @@ function Param({label,value,unit,color,onChange}){
 function Chip({children,active,onPress}){return <Pressable onPress={onPress} style={[s.chip,active&&s.chipActive]}><Text style={[s.chipText,active&&{color:C.green}]}>{children}</Text></Pressable>;}
 
 export default function App(){
+ const [deviceState,setDeviceState]=useState({connected:false,transport:null});
+ const sessionRef=useRef(null);
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:setDeviceState});
+ useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[tab,setTab]=useState('Editor'),[preset,setPreset]=useState(0),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false);
  const selected=effects.find(e=>e.id===selectedId)||effects[0];
  const update=(id,patch)=>{setEffects(old=>old.map(e=>e.id===id?{...e,...patch}:e));setDirty(true);};
@@ -70,7 +76,7 @@ export default function App(){
  const changePreset=d=>setPreset(v=>(v+d+presetData.length)%presetData.length);
  return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content" backgroundColor={C.bg}/><View style={s.app}>
   <View style={s.header}><View style={s.brandRow}><View style={s.brandMark}><Text style={s.brandMarkText}>S</Text></View><View><Text style={s.brand}>SONICAKE <Text style={{color:C.green}}>MASTER+</Text></Text><Text style={s.brandSub}>POCKET MASTER EDITOR</Text></View></View>
-   <Pressable onPress={()=>setTab('Device')} style={s.connection}><View style={s.statusDot}/><View><Text style={s.connectionTitle}>NOT CONNECTED</Text><Text style={s.connectionSub}>Connect a device</Text></View><Text style={s.chevron}>›</Text></Pressable>
+   <Pressable onPress={()=>setTab('Device')} style={s.connection}><View style={s.statusDot}/><View><Text style={s.connectionTitle}>{deviceState.connected?'CONNECTED':'NOT CONNECTED'}</Text><Text style={s.connectionSub}>{deviceState.connected?String(deviceState.transport||'MIDI').toUpperCase()+' · Pocket Master':'Connect a device'}</Text></View><Text style={s.chevron}>›</Text></Pressable>
   </View>
   {tab==='Editor'?<ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
    <View style={s.pageHeading}><View><Text style={s.eyebrow}>YOUR SOUND · PRESET EDITOR</Text><Text style={s.pageTitle}>Tone studio</Text></View><Pressable onPress={()=>Alert.alert('Save preset','Preset saving will be connected to Pocket Master device sync in the next phase.')} style={s.saveButton}><Text style={s.saveText}>↥  SAVE</Text></Pressable></View>
@@ -90,7 +96,7 @@ export default function App(){
     <View style={s.paramFooter}><Text style={s.paramFooterText}>PARAMETER CONTROL</Text><Text style={s.paramFooterHint}>Algorithm parameters · device sync pending</Text></View>
    </View>
    <View style={s.hint}><Text style={{color:C.green}}>✦</Text><Text style={s.hintText}>Nine fixed Pocket Master modules · algorithm selection stays inside each module.</Text></View>
-  </ScrollView>:tab==='Presets'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>SOUND COLLECTION</Text><Text style={s.pageTitle}>My presets</Text><View style={s.search}><Text style={{fontSize:19,color:C.muted}}>⌕</Text><Text style={s.searchText}>Search your presets</Text></View>{presetData.map((p,i)=><Pressable key={p[0]} onPress={()=>{setPreset(i);setTab('Editor');}} style={s.presetItem}><View style={s.presetListNo}><Text style={{color:C.green,fontWeight:'900'}}>{p[0]}</Text></View><View style={{flex:1}}><Text style={s.presetListName}>{p[1]}</Text><Text style={s.presetListSub}>{p[2]} · {p[3]}</Text></View><Text style={s.chevron}>›</Text></Pressable>)}</ScrollView>:tab==='Library'?<Tone3000Screen />:<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>HARDWARE</Text><Text style={s.pageTitle}>Device manager</Text><View style={s.deviceCard}><View style={s.deviceGlyph}><Text style={{fontSize:32,color:C.green}}>⌁</Text></View><Text style={s.deviceName}>Sonicake Pocket Master</Text><Text style={s.deviceState}>●  No device connected</Text><Text style={s.deviceDesc}>Connect using USB-MIDI or Bluetooth LE MIDI. Device discovery and live synchronization will be enabled in the connectivity phase.</Text><View style={s.deviceButtons}><Pressable onPress={()=>Alert.alert('USB MIDI','USB-MIDI will be enabled in the connectivity phase.')} style={s.deviceButton}><Text style={s.deviceButtonText}>USB MIDI</Text></Pressable><Pressable onPress={()=>Alert.alert('Bluetooth LE','BLE-MIDI scanning will be enabled in the connectivity phase.')} style={s.deviceButton}><Text style={s.deviceButtonText}>BLUETOOTH</Text></Pressable></View></View></ScrollView>}
+  </ScrollView>:tab==='Presets'?<ScrollView contentContainerStyle={s.other}><Text style={s.eyebrow}>SOUND COLLECTION</Text><Text style={s.pageTitle}>My presets</Text><View style={s.search}><Text style={{fontSize:19,color:C.muted}}>⌕</Text><Text style={s.searchText}>Search your presets</Text></View>{presetData.map((p,i)=><Pressable key={p[0]} onPress={()=>{setPreset(i);setTab('Editor');}} style={s.presetItem}><View style={s.presetListNo}><Text style={{color:C.green,fontWeight:'900'}}>{p[0]}</Text></View><View style={{flex:1}}><Text style={s.presetListName}>{p[1]}</Text><Text style={s.presetListSub}>{p[2]} · {p[3]}</Text></View><Text style={s.chevron}>›</Text></Pressable>)}</ScrollView>:tab==='Library'?<Tone3000Screen />:<PocketDeviceScreen session={sessionRef.current} connection={deviceState} />}
   <View style={s.tabBar}>{tabs.map(t=><Pressable key={t[0]} onPress={()=>setTab(t[0])} style={s.tab}><Text style={[s.tabIcon,tab===t[0]&&s.tabActive]}>{t[1]}</Text><Text style={[s.tabLabel,tab===t[0]&&s.tabActive]}>{t[0].toUpperCase()}</Text>{tab===t[0]&&<View style={s.tabIndicator}/>}</Pressable>)}</View>
   <Modal visible={addOpen} transparent animationType="slide" onRequestClose={()=>setAddOpen(false)}><View style={s.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={()=>setAddOpen(false)}/><View style={s.sheet}><View style={s.sheetHandle}/><View style={s.sheetHead}><View><Text style={s.sheetTitle}>Change {selected?.module || 'module'} algorithm</Text><Text style={s.sheetSub}>Select an algorithm for this fixed module</Text></View><Pressable onPress={()=>setAddOpen(false)}><Text style={s.close}>×</Text></Pressable></View><ScrollView style={{maxHeight:360}}>{addable.map(e=><Pressable key={e.id} onPress={()=>add(e)} style={s.option}><View style={[s.optionIcon,{backgroundColor:e.color+'20'}]}><Text style={{color:e.color,fontSize:20}}>{e.icon}</Text></View><View style={{flex:1}}><Text style={s.optionName}>{e.name}</Text><Text style={s.optionType}>ALGORITHM · {selected?.module}</Text></View><Text style={s.optionPlus}>＋</Text></Pressable>)}</ScrollView></View></View></Modal>
  </View></SafeAreaView>;
