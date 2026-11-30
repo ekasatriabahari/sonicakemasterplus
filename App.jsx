@@ -37,36 +37,37 @@ function decodePresetNames(input){
  const allNames=[];
  const isValidNameBlock=hex=>{
   if(hex.length!==40)return false;
-  let padding=false,hasChar=false;
-  for(let i=0;i<10;i++){
-   const code=hex.slice(i*4,i*4+4);
-   if(padding){if(code!=='0000')return false;continue;}
+  let hasPadding=false,hasCharacter=false;
+  for(let index=0;index<10;index++){
+   const code=hex.slice(index*4,index*4+4).toUpperCase();
+   if(hasPadding){if(code!=='0000')return false;continue;}
    if(!Object.prototype.hasOwnProperty.call(characterMap,code))return false;
    const character=characterMap[code];
-   if(character==null)padding=true;else hasChar=true;
+   if(character===null)hasPadding=true;
+   else if(character!==undefined)hasCharacter=true;
   }
-  return hasChar;
+  return hasCharacter;
  };
- for(const frameValue of frames){
-  let packet=String(frameValue||'').toUpperCase();
+ for(const value of frames){
+  let packet=String(value||'').toUpperCase();
   if(packet.startsWith('8080F0'))packet=packet.slice(6);
   else if(packet.startsWith('F0'))packet=packet.slice(2);
   if(packet.endsWith('F7'))packet=packet.slice(0,-2);
-  let anchor=-1;
-  for(let offset=0;offset+40<=packet.length;offset+=2){
-   if(isValidNameBlock(packet.slice(offset,offset+40))){anchor=offset;break;}
-  }
-  if(anchor<0)continue;
-  for(let slot=0;slot<5;slot++){
-   const block=packet.slice(anchor+slot*80,anchor+slot*80+40);
-   if(!isValidNameBlock(block)){allNames.push('');continue;}
-   let name='';
-   for(let i=0;i<10;i++){
-    const character=characterMap[block.slice(i*4,i*4+4)];
-    if(character==null)break;
-    name+=character;
+  let offset=0;
+  while(offset+40<=packet.length){
+   const block=packet.slice(offset,offset+40);
+   if(isValidNameBlock(block)){
+    let name='';
+    for(let index=0;index<10;index++){
+     const character=characterMap[block.slice(index*4,index*4+4)];
+     if(character===null)break;
+     if(character!==undefined)name+=character;
+    }
+    if(name.trim())allNames.push(name.trim());
+    offset+=40;
+   }else{
+    offset+=4;
    }
-   allNames.push(name);
   }
  }
  const names={};
