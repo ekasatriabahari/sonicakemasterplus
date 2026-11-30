@@ -51,7 +51,7 @@ Android Developer Options are not required to build the release APK. USB debuggi
 
 No Android Gradle build, JavaScript test suite, CI workflow, or physical Pocket Master test has been run from this repository-editing session. The native bridge and Tone3000 flow therefore need a local release build and device validation before being considered production-ready.
 
-The current editor's preset data and parameter interactions remain a UI preview; device read/write synchronization, preset save/rename, IR slot transfer, NAM-to-CLO conversion/upload, and footswitch/global-setting command binding are not yet complete. The protocol reference data is imported, but device writes remain intentionally unbound until captured-frame and hardware parity are verified.
+The editor's preset data and parameter interactions remain a UI preview; live preset/effect/parameter synchronization, preset save/rename, and footswitch/global-setting UI binding are not complete. IR WAV transfer is implemented with chunk ACK retries and flash-commit checks, but has not been verified against a physical Pocket Master. NAM architecture validation and local storage are implemented; NAM-to-CLO DSP conversion and User Profile upload are still pending. Command builders are present but are not yet bound to the editor controls.
 
 ## Source and attribution
 
