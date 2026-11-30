@@ -1,0 +1,248 @@
+package com.sonicakemasterplus
+
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.Context
+import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiManager
+import android.media.midi.MidiReceiver
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.modules.core.DeviceEventManagerModule
+
+class PocketMidiModule(private val context: ReactApplicationContext) :
+  ReactContextBaseJavaModule(context) {
+  private val midiManager = context.getSystemService(Context.MIDI_SERVICE) as MidiManager
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var midiDevice: MidiDevice? = null
+  private var inputPort: android.media.midi.MidiInputPort? = null
+  private var outputPort: android.media.midi.MidiOutputPort? = null
+  private var bleScanner: android.bluetooth.le.BluetoothLeScanner? = null
+  private var scanCallback: ScanCallback? = null
+  private var listenerCount = 0
+
+  override fun getName() = "PocketMidi"
+
+  private fun emit(name: String, payload: com.facebook.react.bridge.WritableMap) {
+    if (context.hasActiveReactInstance()) {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(name, payload)
+    }
+  }
+
+  private fun state(value: String, detail: String? = null) {
+    val map = Arguments.createMap()
+    map.putString("state", value)
+    if (detail != null) map.putString("detail", detail)
+    emit("pocketMidiConnection", map)
+  }
+
+  @ReactMethod
+  fun addListener(eventName: String) { listenerCount += 1 }
+
+  @ReactMethod
+  fun removeListeners(count: Int) { listenerCount = (listenerCount - count).coerceAtLeast(0) }
+
+  @ReactMethod
+  fun listUsbDevices(promise: Promise) {
+    try {
+      val result = Arguments.createArray()
+      midiManager.devices.forEach { info ->
+        if (info.type == MidiDeviceInfo.TYPE_USB) {
+          val item = Arguments.createMap()
+          item.putInt("id", info.id)
+          item.putString("name", info.properties.getString(MidiDeviceInfo.PROPERTY_NAME) ?: "USB MIDI")
+          item.putString("manufacturer", info.properties.getString(MidiDeviceInfo.PROPERTY_MANUFACTURER) ?: "")
+          item.putString("product", info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT) ?: "")
+          item.putInt("inputPorts", info.inputPortCount)
+          item.putInt("outputPorts", info.outputPortCount)
+          result.pushMap(item)
+        }
+      }
+      promise.resolve(result)
+    } catch (error: Exception) {
+      promise.reject("USB_ENUMERATION_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun connectUsb(deviceId: Int, promise: Promise) {
+    disconnectInternal()
+    val info = midiManager.devices.firstOrNull { it.id == deviceId && it.type == MidiDeviceInfo.TYPE_USB }
+    if (info == null) {
+      promise.reject("MIDI_DEVICE_NOT_FOUND", "USB MIDI device is no longer available")
+      return
+    }
+    midiManager.openDevice(info, { device ->
+      if (device == null) {
+        promise.reject("MIDI_OPEN_FAILED", "Android could not open the USB MIDI device")
+        return@openDevice
+      }
+      try {
+        midiDevice = device
+        if (info.inputPortCount > 0) inputPort = device.openInputPort(0)
+        if (info.outputPortCount > 0) {
+          outputPort = device.openOutputPort(0)
+          outputPort?.connect(object : MidiReceiver() {
+            override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
+              val bytes = Arguments.createArray()
+              for (index in offset until offset + count) bytes.pushInt(data[index].toInt() and 0xff)
+              val event = Arguments.createMap()
+              event.putArray("bytes", bytes)
+              event.putString("transport", "usb")
+              emit("pocketMidiData", event)
+            }
+          })
+        }
+        state("connected", "usb")
+        promise.resolve(true)
+      } catch (error: Exception) {
+        disconnectInternal()
+        promise.reject("MIDI_PORT_FAILED", error)
+      }
+    }, mainHandler)
+  }
+
+  @ReactMethod
+  fun startBleScan(promise: Promise) {
+    try {
+      val adapter = BluetoothAdapter.getDefaultAdapter()
+      if (adapter == null || !adapter.isEnabled) {
+        promise.reject("BLUETOOTH_UNAVAILABLE", "Bluetooth is unavailable or disabled")
+        return
+      }
+      val scanner = adapter.bluetoothLeScanner
+      if (scanner == null) {
+        promise.reject("BLE_SCAN_UNAVAILABLE", "BLE scanner is unavailable")
+        return
+      }
+      stopBleScanInternal()
+      bleScanner = scanner
+      scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+          val device = result.device
+          val name = try { device.name ?: result.scanRecord?.deviceName ?: "Bluetooth MIDI" } catch (_: SecurityException) { "Bluetooth MIDI" }
+          val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
+          val looksLikeMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
+            name.contains("midi", true) || name.contains("pocket", true) || name.contains("sonicake", true)
+          if (looksLikeMidi) {
+            val item = Arguments.createMap()
+            item.putString("address", device.address)
+            item.putString("name", name)
+            item.putInt("rssi", result.rssi)
+            emit("pocketMidiBleDevice", item)
+          }
+        }
+      }
+      scanner.startScan(scanCallback)
+      promise.resolve(true)
+    } catch (error: Exception) {
+      promise.reject("BLE_SCAN_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun stopBleScan(promise: Promise) {
+    stopBleScanInternal()
+    promise.resolve(true)
+  }
+
+  private fun stopBleScanInternal() {
+    try {
+      if (scanCallback != null) bleScanner?.stopScan(scanCallback)
+    } catch (_: Exception) {}
+    scanCallback = null
+    bleScanner = null
+  }
+
+  @ReactMethod
+  fun connectBle(address: String, promise: Promise) {
+    try {
+      val adapter = BluetoothAdapter.getDefaultAdapter()
+      if (adapter == null) {
+        promise.reject("BLUETOOTH_UNAVAILABLE", "Bluetooth adapter is unavailable")
+        return
+      }
+      stopBleScanInternal()
+      disconnectInternal()
+      val device: BluetoothDevice = adapter.getRemoteDevice(address)
+      midiManager.openBluetoothDevice(device, { opened ->
+        if (opened == null) {
+          promise.reject("BLE_MIDI_OPEN_FAILED", "Android could not open the BLE MIDI device")
+          return@openBluetoothDevice
+        }
+        try {
+          midiDevice = opened
+          if (opened.info.inputPortCount > 0) inputPort = opened.openInputPort(0)
+          if (opened.info.outputPortCount > 0) {
+            outputPort = opened.openOutputPort(0)
+            outputPort?.connect(object : MidiReceiver() {
+              override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                val bytes = Arguments.createArray()
+                for (index in offset until offset + count) bytes.pushInt(data[index].toInt() and 0xff)
+                val event = Arguments.createMap()
+                event.putArray("bytes", bytes)
+                event.putString("transport", "ble")
+                emit("pocketMidiData", event)
+              }
+            })
+          }
+          state("connected", "ble")
+          promise.resolve(true)
+        } catch (error: Exception) {
+          disconnectInternal()
+          promise.reject("BLE_MIDI_PORT_FAILED", error)
+        }
+      }, mainHandler)
+    } catch (error: Exception) {
+      promise.reject("BLE_MIDI_CONNECT_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun sendSysEx(data: ReadableArray, promise: Promise) {
+    val port = inputPort
+    if (port == null) {
+      promise.reject("MIDI_NOT_CONNECTED", "No MIDI output port is open")
+      return
+    }
+    try {
+      val bytes = ByteArray(data.size()) { index -> data.getInt(index).toByte() }
+      port.send(bytes, 0, bytes.size)
+      promise.resolve(true)
+    } catch (error: Exception) {
+      promise.reject("MIDI_SEND_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun disconnect(promise: Promise) {
+    disconnectInternal()
+    promise.resolve(true)
+  }
+
+  private fun disconnectInternal() {
+    try { inputPort?.close() } catch (_: Exception) {}
+    try { outputPort?.close() } catch (_: Exception) {}
+    try { midiDevice?.close() } catch (_: Exception) {}
+    inputPort = null
+    outputPort = null
+    midiDevice = null
+    state("disconnected")
+  }
+
+  override fun invalidate() {
+    stopBleScanInternal()
+    disconnectInternal()
+    super.invalidate()
+  }
+}
