@@ -313,6 +313,7 @@ export class PocketMasterSession {
       accept:message=>message.type==='DATA'&&message.hex.length>50,
       complete:(message,received)=>received.length>=5,
     });
+    if(frames.length<5)throw new Error(`Preset dump incomplete: received ${frames.length}/5 BLE packets`);
     return frames.slice(0,5);
   }
 
