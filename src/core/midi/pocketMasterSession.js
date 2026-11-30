@@ -55,6 +55,7 @@ export class PocketMasterSession{
  setTransport(v){this.transport=v;}
  async sendFrame(hex){if(!this.connected)throw new Error('Pocket Master is not connected');return sendMidiBytes(nativeMidiFrameToWire(hex));}
  async sendAndWait(frame,selector,timeout=5000){return this.queue.run(()=>waitForMessage(this.messageBus,()=>this.sendFrame(frame),selector,timeout));}
+ async sendAndWaitForAck(frame,timeout=1200){const message=await this.sendAndWait(frame,item=>item.type==='ACK'?item:null,timeout);return Boolean(message);}
  async requestUserNames(kind='ir',timeout=8000){const r=await this.sendAndWait(kind==='clone'?CLONE:IR,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
  async requestGlobalSettings(timeout=8000){const r=await this.sendAndWait(GLOBAL,m=>m.type==='DATA'?m:null,timeout);return r?.frames||[];}
  async requestPresetNames(timeout=15000){const r=await this.sendAndWait(NAMES,m=>m.type==='DATA'&&m.frames?.length>=20?m:null,timeout);return r?.frames||[];}
