@@ -57,6 +57,7 @@ export async function downloadTone3000Model(model, tone) {
   if (!token) throw new Error('Hubungkan akun TONE3000 terlebih dahulu.');
   const format = String(model.format || model.file_format || tone?.format || '').toLowerCase();
   const extension = String(model.file_extension || model.extension || (format === 'nam' ? 'nam' : 'wav')).replace(/^\./, '').toLowerCase();
+  const toneFormat = String(tone?.format || format).toLowerCase();
   if (!['nam', 'wav'].includes(extension)) throw new Error(`Format .${extension} belum didukung untuk download library.`);
   const rawName = String(model.name || tone?.title || `tone3000-model-${model.id}`)
     .replace(/[\\/:*?"<>|]/g, '_').trim();
