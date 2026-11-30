@@ -190,7 +190,7 @@ export default function Tone3000Screen({session,connection={}}){
        const name=String(item.name||'Tone3000 IR').replace(/\.[^.]+$/,'').slice(0,10);
        const chunks=buildIrUploadFrames({slot:irSlot,name,wavBytes});
        const result=await session.uploadChunks({chunks,context:'ir',commitSignature:'0102010B0004',onProgress:(sent,total)=>setUploadProgress(sent/total)});
-       if(result==='committed')Alert.alert('IR uploaded',name+' berhasil disimpan ke User IR '+(irSlot+1)+'.');
+       if(result==='committed'){const names=await session.requestUserNames('ir');if(names)setIrSlotNames(decodeUserNames(names,'User IR'));Alert.alert('IR uploaded',name+' berhasil disimpan ke User IR '+(irSlot+1)+'.');}
        else if(result==='noAck')setError('IR upload gagal: perangkat tidak mengirim ACK. Coba ulangi.');
        else setError('Semua chunk diterima, tetapi flash commit tidak dikonfirmasi. Power-cycle Pocket Master sebelum mencoba lagi.');
       }catch(e){setError(e.message||'IR upload gagal.');}
