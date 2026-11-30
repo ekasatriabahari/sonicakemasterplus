@@ -1,35 +1,149 @@
-import React,{useEffect,useState} from 'react';
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import React,{useEffect,useRef,useState} from 'react';
+import {ActivityIndicator,Animated,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {listUsbMidiDevices,startBleMidiScan,stopBleMidiScan,subscribeBleDevices} from './pocketMidiNative';
 
-const C={bg:'#080B0D',panel:'#11171A',panel2:'#192329',line:'#29363B',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF'};
+const C={bg:'#080B0D',panel:'#11191D',line:'#263238',text:'#F4F7F5',muted:'#91A0A4',green:'#C3F56A',greenDark:'#26351A',orange:'#FFB36B',blue:'#7DC8FF',purple:'#C3A3FF'};
+
 export default function PocketDeviceScreen({session,connection={}}){
- const [usbDevices,setUsbDevices]=useState([]),[bleDevices,setBleDevices]=useState([]),[scanning,setScanning]=useState(false),[loading,setLoading]=useState(''),[error,setError]=useState('');
- const refreshUsb=async()=>{setLoading('usb');setError('');try{setUsbDevices(await listUsbMidiDevices());}catch(e){setError(e.message||'Tidak dapat membaca perangkat USB-MIDI.');}finally{setLoading('');}};
- useEffect(()=>{refreshUsb();const sub=subscribeBleDevices(device=>setBleDevices(old=>old.some(x=>x.address===device.address)?old.map(x=>x.address===device.address?device:x):[...old,device]));return()=>{sub.remove();stopBleMidiScan().catch(()=>{});};},[]);
- const scan=async()=>{if(scanning){await stopBleMidiScan();setScanning(false);return;}setBleDevices([]);setError('');try{await startBleMidiScan();setScanning(true);}catch(e){setError(e.message||'BLE scan gagal. Periksa izin Bluetooth.');}};
- const connectUsb=async device=>{setLoading('usb-'+device.id);setError('');try{await session.connectUsb(device.id);}catch(e){session.setTransport(null);setError(e.message||'Koneksi USB-MIDI gagal.');}finally{setLoading('');}};
- const connectBle=async device=>{setLoading('ble-'+device.address);setError('');try{await stopBleMidiScan();setScanning(false);await session.connectBle(device.address);}catch(e){session.setTransport(null);setError(e.message||'Koneksi BLE-MIDI gagal.');}finally{setLoading('');}};
- const disconnect=async()=>{setLoading('disconnect');try{await session.disconnect();}catch(e){setError(e.message||'Disconnect gagal.');}finally{setLoading('');}};
- const DeviceRow=({device,kind})=><View style={s.deviceRow}><View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}><Text style={{fontSize:20,color:kind==='USB'?C.blue:'#C3A3FF'}}>{kind==='USB'?'⌁':'ᛒ'}</Text></View><View style={{flex:1}}><Text style={s.deviceName}>{device.name||'MIDI device'}</Text><Text style={s.muted}>{kind==='USB'?device.manufacturer+' '+device.product+' · '+device.inputPorts+' IN / '+device.outputPorts+' OUT':device.address+' · RSSI '+device.rssi}</Text></View><Pressable disabled={Boolean(loading)} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={s.connectButton}>{loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={s.connectText}>PAIR</Text>}</Pressable></View>;
- return <ScrollView style={s.root} contentContainerStyle={s.content}>
-  <View style={s.top}><View style={s.logo}><Text style={s.logoText}>S</Text></View><Text style={s.brand}>SONICAKE <Text style={{color:C.green}}>MASTER+</Text></Text><Text style={s.version}>POCKET MASTER EDITOR</Text></View>
-  <View style={s.hero}><View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveText}>DEVICE SETUP</Text></View><Text style={s.title}>{connection.connected?'Device connected':'Connect your Pocket Master'}</Text><Text style={s.subtitle}>{connection.connected?'MIDI link is active. Your tone studio is ready.':'Connect over USB MIDI for the most reliable link, or pair wirelessly with Bluetooth LE MIDI.'}</Text>
-   {connection.connected?<View style={s.connectedCard}><View style={s.connectedCheck}><Text style={s.check}>✓</Text></View><View style={{flex:1}}><Text style={s.deviceName}>Sonicake Pocket Master</Text><Text style={s.muted}>{String(connection.transport||'MIDI').toUpperCase()} · CONNECTED</Text></View><Pressable onPress={disconnect} style={s.disconnect}><Text style={s.disconnectText}>DISCONNECT</Text></Pressable></View>:<View style={s.tip}><Text style={s.tipIcon}>✦</Text><Text style={s.tipText}>Keep your Pocket Master powered on. You can enter the editor only after a MIDI connection is established.</Text></View>}
+ const [usbDevices,setUsbDevices]=useState([]);
+ const [bleDevices,setBleDevices]=useState([]);
+ const [scanning,setScanning]=useState(false);
+ const [loading,setLoading]=useState('');
+ const [error,setError]=useState('');
+ const pulse=useRef(new Animated.Value(0)).current;
+
+ const refreshUsb=async()=>{
+  setLoading('usb');setError('');
+  try{setUsbDevices(await listUsbMidiDevices());}
+  catch(e){setError(e.message||'Tidak dapat mencari perangkat USB-MIDI.');}
+  finally{setLoading('');}
+ };
+ const startScan=async()=>{
+  setBleDevices([]);setError('');
+  try{await startBleMidiScan();setScanning(true);}
+  catch(e){setScanning(false);setError(e.message||'Pencarian Bluetooth gagal. Periksa izin Bluetooth.');}
+ };
+ const stopScan=async()=>{
+  try{await stopBleMidiScan();}catch(_){}
+  setScanning(false);
+ };
+ useEffect(()=>{
+  refreshUsb();
+  const sub=subscribeBleDevices(device=>setBleDevices(old=>old.some(x=>x.address===device.address)?old.map(x=>x.address===device.address?device:x):[...old,device]));
+  startScan();
+  return()=>{sub.remove();stopBleMidiScan().catch(()=>{});};
+ },[]);
+ useEffect(()=>{
+  const loop=Animated.loop(Animated.sequence([
+   Animated.timing(pulse,{toValue:1,duration:1450,useNativeDriver:true}),
+   Animated.timing(pulse,{toValue:0,duration:0,useNativeDriver:true})
+  ]));
+  if(scanning)loop.start();else{loop.stop();pulse.setValue(0);}
+  return()=>loop.stop();
+ },[scanning,pulse]);
+
+ const connectUsb=async device=>{
+  setLoading('usb-'+device.id);setError('');
+  try{await stopScan();await session.connectUsb(device.id);}
+  catch(e){session.setTransport(null);setError(e.message||'Koneksi USB-MIDI gagal.');}
+  finally{setLoading('');}
+ };
+ const connectBle=async device=>{
+  setLoading('ble-'+device.address);setError('');
+  try{await stopScan();await session.connectBle(device.address);}
+  catch(e){session.setTransport(null);setError(e.message||'Koneksi BLE-MIDI gagal.');}
+  finally{setLoading('');}
+ };
+ const disconnect=async()=>{
+  setLoading('disconnect');
+  try{await session.disconnect();}
+  catch(e){setError(e.message||'Disconnect gagal.');}
+  finally{setLoading('');}
+ };
+ const retry=async()=>{await refreshUsb();await startScan();};
+ const DeviceRow=({device,kind})=><View style={s.deviceRow}>
+  <View style={[s.deviceIcon,{backgroundColor:kind==='USB'?'#183044':'#2A2440'}]}><Text style={{fontSize:19,color:kind==='USB'?C.blue:C.purple}}>{kind==='USB'?'⌁':'ᛒ'}</Text></View>
+  <View style={{flex:1,minWidth:0}}>
+   <Text numberOfLines={1} style={s.deviceName}>{device.name||'MIDI device'}</Text>
+   <Text numberOfLines={1} style={s.deviceMeta}>{kind==='USB'?[device.manufacturer,device.product].filter(Boolean).join(' · ')||'USB MIDI':device.address}</Text>
   </View>
-  <View style={s.sectionHeader}><View><Text style={s.section}>01 / WIRED CONNECTION</Text><Text style={s.sectionTitle}>USB MIDI</Text></View><Pressable onPress={refreshUsb} disabled={Boolean(loading)} style={s.refresh}><Text style={s.action}>↻ REFRESH</Text></Pressable></View>
-  <Text style={s.description}>Recommended for stable editing and file transfers. Connect the Pocket Master using a USB data cable and an OTG adapter if required.</Text>
-  {loading==='usb'?<ActivityIndicator color={C.green} style={{margin:14}}/>:usbDevices.length?usbDevices.map(device=><DeviceRow key={device.id} device={device} kind="USB"/>):<View style={s.emptyCard}><Text style={s.emptyIcon}>⌁</Text><Text style={s.emptyTitle}>No USB MIDI device found</Text><Text style={s.muted}>Connect your pedal, then refresh the device list.</Text></View>}
-  <View style={s.sectionHeader}><View><Text style={s.section}>02 / WIRELESS CONNECTION</Text><Text style={s.sectionTitle}>Bluetooth LE MIDI</Text></View><Pressable onPress={scan} disabled={Boolean(loading)} style={[s.scanButton,scanning&&s.scanActive]}><Text style={[s.action,scanning&&{color:C.orange}]}>{scanning?'STOP SCAN':'⌕ SCAN'}</Text></Pressable></View>
-  <Text style={s.description}>Turn on Bluetooth mode on your Pocket Master and keep it nearby. Choose the discovered MIDI device to pair.</Text>
-  {scanning&&<View style={s.scanning}><ActivityIndicator color={C.green}/><Text style={s.muted}>Searching for nearby MIDI devices…</Text></View>}
-  {bleDevices.length?bleDevices.map(device=><DeviceRow key={device.address} device={device} kind="BLE"/>):!scanning?<View style={s.emptyCard}><Text style={s.emptyIcon}>ᛒ</Text><Text style={s.emptyTitle}>No Bluetooth device listed</Text><Text style={s.muted}>Start scanning to discover BLE MIDI devices.</Text></View>:null}
-  {!!error&&<View style={s.errorCard}><Text style={s.error}>{error}</Text></View>}
-  <Text style={s.footer}>USB and BLE MIDI use Android's native MIDI system. Developer Options and USB debugging are not required.</Text>
- </ScrollView>;
+  <Pressable disabled={Boolean(loading)} onPress={()=>kind==='USB'?connectUsb(device):connectBle(device)} style={s.pairButton}>
+   {loading===(kind==='USB'?'usb-'+device.id:'ble-'+device.address)?<ActivityIndicator color="#10150B"/>:<Text style={s.pairText}>HUBUNGKAN</Text>}
+  </Pressable>
+ </View>;
+
+ const scale=pulse.interpolate({inputRange:[0,1],outputRange:[0.78,1.28]});
+ const opacity=pulse.interpolate({inputRange:[0,1],outputRange:[0.5,0]});
+ return <View style={s.root}>
+  <View style={s.header}>
+   <View style={s.logo}><Text style={s.logoText}>S</Text></View>
+   <Text style={s.brand}>SONICAKE <Text style={{color:C.green}}>MASTER+</Text></Text>
+   <Text style={s.caption}>POCKET MASTER</Text>
+  </View>
+  <View style={s.radarSection}>
+   <View style={s.radar}>
+    <View style={[s.ring,s.ringOuter]}/><View style={[s.ring,s.ringMiddle]}/><View style={[s.ring,s.ringInner]}/>
+    <View style={s.radarCrossH}/><View style={s.radarCrossV}/>
+    <Animated.View style={[s.pulseRing,{transform:[{scale}],opacity}]}/>
+    <View style={s.radarCenter}><Text style={s.radarIcon}>⌁</Text></View>
+    <View style={s.radarSweep}/>
+   </View>
+   <Text style={s.title}>{scanning?'Mencari perangkat…':'Siap menghubungkan'}</Text>
+   <Text style={s.subtitle}>Nyalakan Pocket Master dan pastikan berada di dekat ponsel. Perangkat USB dan Bluetooth MIDI akan muncul di bawah.</Text>
+   <View style={s.scanStatus}><View style={[s.statusDot,{backgroundColor:scanning?C.green:C.orange}]}/><Text style={s.statusText}>{scanning?'PEMINDAIAN BLUETOOTH AKTIF':'PEMINDAIAN DIJEDA'}</Text></View>
+   <Pressable onPress={scanning?stopScan:retry} disabled={Boolean(loading)} style={s.scanButton}>
+    <Text style={s.scanButtonText}>{scanning?'HENTIKAN PENCARIAN':'CARI PERANGKAT'}</Text>
+   </Pressable>
+  </View>
+  <ScrollView style={s.results} contentContainerStyle={s.resultsContent} showsVerticalScrollIndicator={false}>
+   <View style={s.resultHeading}><Text style={s.resultTitle}>Perangkat ditemukan</Text><Text style={s.resultCount}>{usbDevices.length+bleDevices.length}</Text></View>
+   {loading==='usb'?<ActivityIndicator color={C.green} style={{margin:18}}/>:null}
+   {usbDevices.map(device=><DeviceRow key={'usb-'+device.id} device={device} kind="USB"/>)}
+   {bleDevices.map(device=><DeviceRow key={'ble-'+device.address} device={device} kind="BLE"/>)}
+   {!usbDevices.length&&!bleDevices.length&&loading!=='usb'?<View style={s.empty}><Text style={s.emptyText}>{scanning?'Belum ada perangkat terdeteksi.':'Belum ada perangkat.'}</Text><Text style={s.emptyHint}>Hubungkan kabel USB atau aktifkan Bluetooth MIDI pada Pocket Master.</Text></View>:null}
+   {!!error&&<View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
+   {connection.connected?<View style={s.connectedBox}><Text style={s.connectedTitle}>✓ Pocket Master terhubung</Text><Text style={s.connectedMeta}>{String(connection.transport||'MIDI').toUpperCase()} · ONLINE</Text><Pressable onPress={disconnect} style={s.disconnectButton}><Text style={s.disconnectText}>PUTUSKAN</Text></Pressable></View>:null}
+   <Text style={s.footer}>Pilih perangkat untuk masuk ke Tone Studio.</Text>
+  </ScrollView>
+ </View>;
 }
+
 const s=StyleSheet.create({
- root:{flex:1,backgroundColor:C.bg},content:{paddingHorizontal:20,paddingTop:18,paddingBottom:38},top:{alignItems:'center',paddingTop:8,paddingBottom:23},logo:{width:58,height:58,borderRadius:19,backgroundColor:C.green,alignItems:'center',justifyContent:'center',marginBottom:12},logoText:{fontSize:36,fontWeight:'900',color:'#10150B'},brand:{fontSize:15,fontWeight:'900',letterSpacing:1.1,color:C.text},version:{fontSize:8,color:C.muted,letterSpacing:2,marginTop:5,fontWeight:'800'},
- hero:{padding:18,borderRadius:19,borderWidth:1,borderColor:'#35433B',backgroundColor:'#111A17',marginBottom:25},liveBadge:{flexDirection:'row',alignItems:'center',gap:7,marginBottom:12},liveDot:{width:7,height:7,borderRadius:4,backgroundColor:C.green},liveText:{fontSize:8,color:C.green,fontWeight:'900',letterSpacing:1.4},title:{fontSize:24,lineHeight:30,fontWeight:'900',color:C.text,letterSpacing:-.5},subtitle:{fontSize:11,color:C.muted,lineHeight:18,marginTop:8},tip:{flexDirection:'row',gap:9,backgroundColor:'#1A241A',padding:12,borderRadius:10,marginTop:17},tipIcon:{fontSize:15,color:C.green},tipText:{fontSize:9,color:'#B7C4B2',lineHeight:15,flex:1},connectedCard:{flexDirection:'row',alignItems:'center',gap:10,padding:12,borderRadius:12,backgroundColor:C.panel,marginTop:16},connectedCheck:{width:34,height:34,borderRadius:11,backgroundColor:C.greenDark,alignItems:'center',justifyContent:'center'},check:{fontSize:18,color:C.green,fontWeight:'900'},disconnect:{padding:8,borderRadius:7,borderWidth:1,borderColor:C.orange},disconnectText:{fontSize:8,color:C.orange,fontWeight:'900'},
- sectionHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:4,marginBottom:8},section:{fontSize:8,color:C.green,fontWeight:'900',letterSpacing:1.5},sectionTitle:{fontSize:18,color:C.text,fontWeight:'900',marginTop:4},refresh:{padding:9,borderRadius:8,backgroundColor:C.panel2},scanButton:{padding:9,borderRadius:8,backgroundColor:C.green},scanActive:{backgroundColor:'#2A2018'},action:{fontSize:9,color:C.green,fontWeight:'900',letterSpacing:.7},description:{fontSize:10,color:C.muted,lineHeight:16,marginBottom:12},deviceRow:{flexDirection:'row',alignItems:'center',gap:11,padding:12,backgroundColor:C.panel,borderRadius:13,borderWidth:1,borderColor:C.line,marginBottom:8},deviceIcon:{width:39,height:39,borderRadius:11,alignItems:'center',justifyContent:'center'},deviceName:{fontSize:11,fontWeight:'900',color:C.text},muted:{fontSize:9,color:C.muted,marginTop:4,lineHeight:14},connectButton:{backgroundColor:C.green,paddingHorizontal:14,paddingVertical:10,borderRadius:8,minWidth:65,alignItems:'center'},connectText:{fontSize:9,fontWeight:'900',color:'#10150B',letterSpacing:.6},emptyCard:{alignItems:'center',padding:19,backgroundColor:C.panel,borderRadius:13,borderWidth:1,borderColor:C.line,borderStyle:'dashed',marginBottom:18},emptyIcon:{fontSize:26,color:'#617176'},emptyTitle:{fontSize:11,color:C.text,fontWeight:'800',marginTop:7},scanning:{flexDirection:'row',alignItems:'center',gap:10,padding:14},errorCard:{padding:12,backgroundColor:'#2A1B16',borderRadius:10,marginTop:12},error:{fontSize:10,color:C.orange,lineHeight:16},footer:{fontSize:9,color:'#738187',lineHeight:15,textAlign:'center',marginTop:23,paddingHorizontal:12}
+ root:{flex:1,backgroundColor:C.bg},
+ header:{alignItems:'center',paddingTop:22,paddingBottom:7},
+ logo:{width:42,height:42,borderRadius:14,backgroundColor:C.green,alignItems:'center',justifyContent:'center',marginBottom:9},
+ logoText:{fontSize:26,fontWeight:'900',color:'#10150B'},
+ brand:{fontSize:14,fontWeight:'900',letterSpacing:1,color:C.text},
+ caption:{fontSize:8,color:C.muted,letterSpacing:2,marginTop:4,fontWeight:'800'},
+ radarSection:{alignItems:'center',paddingHorizontal:28,paddingTop:8,paddingBottom:18},
+ radar:{width:190,height:190,alignItems:'center',justifyContent:'center',marginBottom:12},
+ ring:{position:'absolute',borderWidth:1,borderColor:'#33443A',borderRadius:100},
+ ringOuter:{width:184,height:184},ringMiddle:{width:132,height:132},ringInner:{width:78,height:78},
+ radarCrossH:{position:'absolute,width:184,height:1,backgroundColor:'#26372F'},
+ radarCrossV:{position:'absolute,width:1,height:184,backgroundColor:'#26372F'},
+ pulseRing:{position:'absolute',width:76,height:76,borderRadius:40,borderWidth:2,borderColor:C.green},
+ radarCenter:{width:58,height:58,borderRadius:30,backgroundColor:C.greenDark,borderWidth:1,borderColor:C.green,alignItems:'center',justifyContent:'center'},
+ radarIcon:{fontSize:30,color:C.green,fontWeight:'900'},
+ radarSweep:{position:'absolute',width:82,height:82,borderTopWidth:2,borderRightWidth:2,borderColor:'#C3F56A70',borderTopRightRadius:82,top:13,right:13,transform:[{rotate:'8deg'}]},
+ title:{fontSize:23,color:C.text,fontWeight:'900',letterSpacing:-.5,textAlign:'center'},
+ subtitle:{fontSize:11,color:C.muted,lineHeight:17,textAlign:'center',marginTop:7,maxWidth:310},
+ scanStatus:{flexDirection:'row',alignItems:'center',gap:7,marginTop:13},
+ statusDot:{width:7,height:7,borderRadius:4},statusText:{fontSize:8,color:C.muted,fontWeight:'900',letterSpacing:1},
+ scanButton:{marginTop:14,backgroundColor:C.green,borderRadius:10,paddingHorizontal:25,paddingVertical:12,minWidth:190,alignItems:'center'},
+ scanButtonText:{fontSize:10,color:'#10150B',fontWeight:'900',letterSpacing:1},
+ results:{flex:1,borderTopWidth:1,borderTopColor:C.line},resultsContent:{paddingHorizontal:18,paddingTop:15,paddingBottom:24},
+ resultHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:11},
+ resultTitle:{fontSize:14,color:C.text,fontWeight:'900'},resultCount:{fontSize:10,color:C.green,fontWeight:'900',backgroundColor:C.greenDark,paddingHorizontal:9,paddingVertical:4,borderRadius:8},
+ deviceRow:{flexDirection:'row',alignItems:'center',gap:10,padding:11,backgroundColor:C.panel,borderRadius:12,borderWidth:1,borderColor:C.line,marginBottom:8},
+ deviceIcon:{width:36,height:36,borderRadius:10,alignItems:'center',justifyContent:'center'},
+ deviceName:{fontSize:11,fontWeight:'900',color:C.text},deviceMeta:{fontSize:8,color:C.muted,marginTop:4},
+ pairButton:{backgroundColor:C.green,paddingHorizontal:11,paddingVertical:10,borderRadius:8,minWidth:85,alignItems:'center'},
+ pairText:{fontSize:8,fontWeight:'900',color:'#10150B',letterSpacing:.4},
+ empty:{alignItems:'center',paddingHorizontal:20,paddingVertical:22,backgroundColor:C.panel,borderRadius:12,borderWidth:1,borderColor:C.line,borderStyle:'dashed'},
+ emptyText:{fontSize:11,color:C.text,fontWeight:'800'},emptyHint:{fontSize:9,color:C.muted,textAlign:'center',lineHeight:15,marginTop:5},
+ errorBox:{padding:11,backgroundColor:'#2A1B16',borderRadius:9,marginTop:10},errorText:{fontSize:9,color:C.orange,lineHeight:15},
+ connectedBox:{padding:13,backgroundColor:'#142018',borderRadius:11,borderWidth:1,borderColor:'#354D35',marginTop:10},
+ connectedTitle:{fontSize:11,color:C.green,fontWeight:'900'},connectedMeta:{fontSize:8,color:C.muted,marginTop:4},
+ disconnectButton:{alignSelf:'flex-start',marginTop:10,paddingHorizontal:11,paddingVertical:8,borderWidth:1,borderColor:C.orange,borderRadius:7},disconnectText:{fontSize:8,color:C.orange,fontWeight:'900'},
+ footer:{fontSize:9,color:'#68777C',textAlign:'center',marginTop:14}
 });
