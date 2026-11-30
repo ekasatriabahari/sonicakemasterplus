@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {
- connectBleMidi, connectUsbMidi, listUsbMidiDevices, startBleMidiScan,
+ listUsbMidiDevices, startBleMidiScan,
  stopBleMidiScan, subscribeBleDevices,
 } from './pocketMidiNative';
 
@@ -36,13 +36,13 @@ export default function PocketDeviceScreen({session,connection={}}){
  };
  const connectUsb=async device=>{
   setLoading('connect-usb-'+device.id);setError('');
-  try{session.setTransport('usb');await connectUsbMidi(device.id);}
+  try{await session.connectUsb(device.id);}
   catch(e){session.setTransport(null);setError(e.message||'Koneksi USB-MIDI gagal.');}
   finally{setLoading('');}
  };
  const connectBle=async device=>{
   setLoading('connect-ble-'+device.address);setError('');
-  try{await stopBleMidiScan();setScanning(false);session.setTransport('ble');await connectBleMidi(device.address);}
+  try{await stopBleMidiScan();setScanning(false);await session.connectBle(device.address);}
   catch(e){session.setTransport(null);setError(e.message||'Koneksi BLE-MIDI gagal.');}
   finally{setLoading('');}
  };
