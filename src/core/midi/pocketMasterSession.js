@@ -16,7 +16,7 @@ const USB_PRESET_HEADER='8080F00706000100000000';
 
 function selectedIndex(frame) {
   const hex=String(frame||'').toUpperCase();
-  if(hex.length<34||hex.slice(24,30)!=='020403')return null;
+  if(hex.length<34)return null;
   const high=parseInt(hex.slice(30,32),16);
   const low=parseInt(hex.slice(32,34),16);
   if(!Number.isFinite(high)||!Number.isFinite(low)||high>15||low>15)return null;
@@ -103,8 +103,6 @@ export class PocketMasterSession {
       this.diagnostics.lastRxHex=hex;
       this.diagnostics.lastResponseType=message.type;
       const routed={...message,frames:[hex],transport};
-      const index=selectedIndex(hex);
-      if(index!==null)this.lastPresetIndex=index;
       this.messageListeners.forEach(callback=>callback(routed));
       this.onMessage(routed);
       if(routed.type==='PRESET_MODIFIED'||routed.type==='PRESET_SAVED')this.onPresetChanged(routed);
