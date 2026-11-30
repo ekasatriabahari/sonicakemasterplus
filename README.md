@@ -22,7 +22,7 @@ React Native (JavaScript) Android companion editor for Sonicake Pocket Master.
 
 4. Never put a `t3k_cs_...` secret key in the Android app.
 
-TONE3000 downloads are explicit user actions. NAM files are stored in the local library for subsequent validation/conversion. IR WAV files are stored as candidates and must pass Pocket Master format validation/conversion before upload.
+TONE3000 downloads are explicit user actions. NAM files are stored in the local library for subsequent validation/conversion. IR WAV files are decoded, downmixed, resampled to 44.1 kHz, converted to 512 int24 taps, chunked and uploaded with per-chunk ACK retries plus flash-commit verification. NAM files are architecture-validated and stored; NAM-to-CLO conversion remains pending.
 
 ## Android release APK (Windows)
 
