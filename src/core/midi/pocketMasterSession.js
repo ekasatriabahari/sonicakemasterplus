@@ -4,6 +4,8 @@ import {
   subscribeConnection,
   sendMidiBytes,
   disconnectMidi,
+  connectUsbMidi,
+  connectBleMidi,
 } from './pocketMidiNative';
 import {classifyInbound} from '../protocol/inboundMessage';
 import {usbFrameToWire, bleNotificationToUsbStyle} from '../protocol/framing';
@@ -51,6 +53,33 @@ export class PocketMasterSession {
     this.messageListeners.forEach(callback => callback(message));
     this.onMessage(message);
     if (message.type === 'PRESET_MODIFIED' || message.type === 'PRESET_SAVED') this.onPresetChanged(message);
+  }
+
+  async connectUsb(deviceId) {
+    this.setTransport('usb');
+    this.queue.reopen();
+    await connectUsbMidi(deviceId);
+    this.connected = true;
+    this.onState({connected: true, transport: 'usb', state: 'connected'});
+    return this.initializeDevice();
+  }
+
+  async connectBle(address) {
+    this.setTransport('ble');
+    this.queue.reopen();
+    await connectBleMidi(address);
+    this.connected = true;
+    this.onState({connected: true, transport: 'ble', state: 'connected'});
+    return this.initializeDevice();
+  }
+
+  async initializeDevice() {
+    const result = {session: null, preset: null, irNames: null, cloneNames: null};
+    try { result.session = await this.enterEditSession(); } catch {}
+    try { result.preset = await this.requestPresetState(); } catch {}
+    try { result.irNames = await this.requestUserNames('ir'); } catch {}
+    try { result.cloneNames = await this.requestUserNames('clone'); } catch {}
+    return result;
   }
 
   setTransport(transport) {
