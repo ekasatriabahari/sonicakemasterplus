@@ -2,7 +2,7 @@ import {
   bytesToHex, collapseNibbles, crc8Smbus, crc16Modbus, expandByte, hexToBytes,
 } from '../hex';
 import {classifyInbound} from '../inboundMessage';
-import {usbFrameToWire, bleFrameToWire, bleNotificationToUsbStyle} from '../framing';
+import {nativeMidiFrameToWire, usbFrameToWire, bleFrameToWire, bleNotificationToUsbStyle} from '../framing';
 import {MultiPacketReassembler} from '../multiPacketReassembler';
 import {buildPresetFieldFrame, buildSysexWriteFrame} from '../sysexWriteFrame';
 
@@ -31,6 +31,7 @@ describe('Sonicake protocol primitives', () => {
   });
 
   test('applies different USB and BLE wire framing', () => {
+    expect(bytesToHex(nativeMidiFrameToWire('8080F0000100F7'))).toBe('F0000100F7');
     expect(bytesToHex(usbFrameToWire('8080F0000100F7'))).toBe('F0000100F7');
     expect(bytesToHex(bleFrameToWire('8080F0000100F7'))).toBe('8080F0000100F7');
     expect(bytesToHex(bleNotificationToUsbStyle(hexToBytes('8080F0000100F7')))).toBe('F0000100F7');
