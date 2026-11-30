@@ -9,7 +9,6 @@ import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
 import android.media.midi.MidiReceiver
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.ByteArrayOutputStream
@@ -93,9 +92,10 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
       try {
         midiDevice = device
         if (info.inputPortCount > 0) inputPort = device.openInputPort(0)
+        if (inputPort == null) throw IllegalStateException("USB MIDI device has no app-to-device input port")
         if (info.outputPortCount > 0) {
           outputPort = device.openOutputPort(0)
-                    outputPort?.connect(object : MidiReceiver() {
+          outputPort?.connect(object : MidiReceiver() {
             override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
               emitSysExMessages(data, offset, count, "usb")
             }
@@ -181,9 +181,10 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
         try {
           midiDevice = opened
           if (opened.info.inputPortCount > 0) inputPort = opened.openInputPort(0)
+          if (inputPort == null) throw IllegalStateException("BLE MIDI device has no app-to-device input port")
           if (opened.info.outputPortCount > 0) {
             outputPort = opened.openOutputPort(0)
-                        outputPort?.connect(object : MidiReceiver() {
+            outputPort?.connect(object : MidiReceiver() {
               override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) {
                 emitSysExMessages(data, offset, count, "ble")
               }
