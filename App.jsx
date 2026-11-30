@@ -77,6 +77,22 @@ function decodePresetNames(input){
  });
  return names;
 }
+function applyUserSlotNames(frame,baseEffectId){
+ if(!frame)return;
+ const packet=String(frame).toUpperCase();
+ const payload=packet.slice(50);
+ for(let slot=0;slot<5;slot++){
+  const block=payload.slice(slot*64,slot*64+40);
+  if(block.length!==40)continue;
+  let name='';
+  for(let index=0;index<10;index++){
+   const character=characterMap[block.slice(index*4,index*4+4)];
+   if(character===null)break;
+   if(character!==undefined)name+=character;
+  }
+  if(name.trim()&&EFFECTS[baseEffectId+slot])EFFECTS[baseEffectId+slot].name=name.trim();
+ }
+}
 function decodePresetStructure(hex){
  const fallback={chainOrder:moduleSpecs.map(spec=>spec.module),moduleStates:{}};
  try{
@@ -198,7 +214,7 @@ export default function App(){
  const [hasSkipped,setHasSkipped]=useState(false);
  const locked=!deviceState.connected;
  const sessionRef=useRef(null);
- if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(previous=>({...previous,...state}));if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const data=state.initializationData||{};const names=decodePresetNames(data.presetNames||[]);if(Object.keys(names).length)setPresetNames(names);if(Number.isInteger(data.currentPresetIndex)&&data.currentPresetIndex>=0&&data.currentPresetIndex<100){const index=data.currentPresetIndex;setPresetBank(index<50?'user':'factory');setPresetIndex(index%50);}if(data.presetState?.length)setEffects(effectsFromPresetDump(data.presetState));}},onMessage:message=>{if(message.type==='PRESET_MODIFIED')setDirty(true);if(message.type==='PRESET_SAVED')setDirty(false);}});
+ if(!sessionRef.current)sessionRef.current=new PocketMasterSession({onState:state=>{setDeviceState(previous=>({...previous,...state}));if(state.connected)setTab('Editor');else setTab('Device');if(state.state==='ready_with_warnings'&&state.initializationErrors?.length){Alert.alert('Terhubung, tetapi sinkronisasi belum lengkap',state.initializationErrors.join('\n'));}if(state.state==='ready'||state.state==='ready_with_warnings'){const data=state.initializationData||{};applyUserSlotNames(data.cloneNames,901);applyUserSlotNames(data.irNames,416);const names=decodePresetNames(data.presetNames||[]);if(Object.keys(names).length)setPresetNames(names);if(Number.isInteger(data.currentPresetIndex)&&data.currentPresetIndex>=0&&data.currentPresetIndex<100){const index=data.currentPresetIndex;setPresetBank(index<50?'user':'factory');setPresetIndex(index%50);}if(data.presetState?.length)setEffects(effectsFromPresetDump(data.presetState));}},onMessage:message=>{if(message.type==='PRESET_MODIFIED')setDirty(true);if(message.type==='PRESET_SAVED')setDirty(false);}});
  useEffect(()=>{sessionRef.current.attach();return ()=>sessionRef.current?.dispose();},[]);
  const [effects,setEffects]=useState(starter),[selectedId,setSelectedId]=useState('module-2'),[presetBank,setPresetBank]=useState('factory'),[presetIndex,setPresetIndex]=useState(0),[presetNames,setPresetNames]=useState({}),[dirty,setDirty]=useState(false),[favorite,setFavorite]=useState(true),[addOpen,setAddOpen]=useState(false),[saveOpen,setSaveOpen]=useState(false),[saveName,setSaveName]=useState(''),[saveSlot,setSaveSlot]=useState(1),[saving,setSaving]=useState(false);
  const currentPresetCode=`${presetBank==='factory'?'F':'P'}${String(presetIndex+1).padStart(2,'0')}`;
