@@ -182,6 +182,7 @@ export default function Tone3000Screen({session,connection={}}){
     return <View key={item.id} style={s.libraryRow}>
      <View style={{flex:1}}><Text style={s.modelName}>{item.name}</Text><Text style={s.muted}>{item.type} · {item.license||'License not supplied'} · {item.creator||'Unknown creator'}</Text></View>
      <Text style={s.fileTag}>.{item.extension}</Text>
+     {isNam&&<Text style={s.namStatus}>{item.namValidation?.supported?'WaveNet supported · conversion pending':item.namValidation?.error||'NAM architecture unsupported'}</Text>}
      {isIr&&<Pressable disabled={!connection.connected||Boolean(busy)} onPress={async()=>{
       setBusy('ir-'+item.id);setError('');setUploadProgress(0);
       try{
@@ -230,5 +231,5 @@ const s=StyleSheet.create({
  outlineButton:{borderWidth:1,borderColor:C.line,borderRadius:8,padding:9,alignItems:'center',minHeight:34},outlineText:{fontSize:9,fontWeight:'900',color:C.green,letterSpacing:0.8},
  modelRow:{flexDirection:'row',alignItems:'center',gap:10,paddingTop:10,borderTopWidth:1,borderTopColor:C.line},modelName:{fontSize:11,fontWeight:'700',color:C.text},downloadButton:{width:34,height:34,borderRadius:8,backgroundColor:C.green,alignItems:'center',justifyContent:'center'},downloadText:{fontSize:20,fontWeight:'900',color:'#10150B'},
  libraryPanel:{padding:14,backgroundColor:C.panel,borderRadius:13,borderWidth:1,borderColor:C.line,gap:10},libraryRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:7,borderTopWidth:1,borderTopColor:C.line},fileTag:{fontSize:10,fontWeight:'900',color:C.green},
- footnote:{fontSize:9,color:C.muted,lineHeight:14},miniButton:{paddingHorizontal:9,paddingVertical:7,borderRadius:7,backgroundColor:C.green},miniButtonText:{fontSize:8,fontWeight:'900',color:'#10150B'},progressTrack:{height:5,backgroundColor:C.line,borderRadius:4,overflow:'hidden'},progressFill:{height:5,backgroundColor:C.green},slotName:{fontSize:8,color:C.muted,marginTop:4},slotRow:{fontSize:10,color:C.muted,paddingVertical:5,borderTopWidth:1,borderTopColor:C.line}
+ footnote:{fontSize:9,color:C.muted,lineHeight:14},miniButton:{paddingHorizontal:9,paddingVertical:7,borderRadius:7,backgroundColor:C.green},miniButtonText:{fontSize:8,fontWeight:'900',color:'#10150B'},progressTrack:{height:5,backgroundColor:C.line,borderRadius:4,overflow:'hidden'},progressFill:{height:5,backgroundColor:C.green},slotName:{fontSize:8,color:C.muted,marginTop:4},slotRow:{fontSize:10,color:C.muted,paddingVertical:5,borderTopWidth:1,borderTopColor:C.line},namStatus:{fontSize:8,color:C.orange}
 });
