@@ -128,7 +128,12 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
       scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
           val device = result.device
-          val name = try { device.name ?: result.scanRecord?.deviceName ?: "Bluetooth MIDI" } catch (_: SecurityException) { "Bluetooth MIDI" }
+          // Prefer the advertised local name from the scan record. Accessing
+          // BluetoothDevice.name first can throw without BLUETOOTH_CONNECT on
+          // Android 12+, causing the useful advertised name to be discarded.
+          val advertisedName = result.scanRecord?.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+          val bondedName = try { device.name?.trim()?.takeIf { it.isNotEmpty() } } catch (_: SecurityException) { null }
+          val name = advertisedName ?: bondedName ?: "BLE MIDI • ${device.address.takeLast(5)}"
           val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
           val looksLikeMidi = serviceUuids.any { it.equals("03b80e5a-ede8-4b33-a751-6ce34ec4c700", true) } ||
             name.contains("midi", true) || name.contains("pocket", true) || name.contains("sonicake", true)
@@ -136,6 +141,7 @@ class PocketMidiModule(private val context: ReactApplicationContext) :
             val item = Arguments.createMap()
             item.putString("address", device.address)
             item.putString("name", name)
+            item.putString("rssi", result.rssi.toString())
             item.putInt("rssi", result.rssi)
             emit("pocketMidiBleDevice", item)
           }
