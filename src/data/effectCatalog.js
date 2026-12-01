@@ -41,7 +41,13 @@ export function getEffectChoices(moduleId, model = 'pocketMaster') {
 }
 
 export function getEffectSignatureMap() {
-  const nameToId = new Map(Object.values(EFFECTS).map(effect => [effect.name, effect.id]));
+  // effect_library.json is keyed by the hardware effect ID; individual
+  // definition objects intentionally do not contain an "id" property.
+  // Reading effect.id here produced an all-undefined lookup, so no effect
+  // signature from the PocketEdit preset dump could ever resolve.
+  const nameToId = new Map(
+    Object.entries(EFFECTS).map(([id, effect]) => [effect.name, Number(id)]),
+  );
   return Object.fromEntries(Object.entries(EFFECT_SIGNATURES).map(([moduleId, spec]) => [
     moduleId,
     {
@@ -50,7 +56,7 @@ export function getEffectSignatureMap() {
       signatureToEffectId: Object.fromEntries(
         Object.entries(spec.signatures)
           .map(([signature, name]) => [signature.toUpperCase(), nameToId.get(name)])
-          .filter(([, id]) => id !== undefined),
+          .filter(([, id]) => Number.isInteger(id)),
       ),
     },
   ]));
